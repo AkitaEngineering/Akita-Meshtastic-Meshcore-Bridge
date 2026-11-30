@@ -1,4 +1,6 @@
-from ammb.health import HealthMonitor
+from datetime import datetime, timedelta
+
+from ammb.health import HealthMonitor, HealthStatus
 
 
 def test_health_monitor_stops_promptly_and_restarts_without_old_worker():
@@ -14,3 +16,29 @@ def test_health_monitor_stops_promptly_and_restarts_without_old_worker():
         assert not original.is_alive()
     finally:
         monitor.stop_monitoring()
+
+
+def test_idle_heartbeat_keeps_component_healthy():
+    monitor = HealthMonitor(check_interval=0.01)
+    monitor.register_component("meshtastic", HealthStatus.HEALTHY)
+    monitor.components["meshtastic"].last_check = (
+        datetime.now() - timedelta(seconds=10)
+    )
+    monitor.note_alive("meshtastic")
+    monitor._refresh_stale_components()
+    health = monitor.get_component_health("meshtastic")
+    assert health is not None
+    assert health.status == HealthStatus.HEALTHY
+
+
+def test_missing_heartbeat_marks_component_degraded():
+    monitor = HealthMonitor(check_interval=0.01)
+    monitor.register_component("meshtastic", HealthStatus.HEALTHY)
+    monitor.components["meshtastic"].last_check = (
+        datetime.now() - timedelta(seconds=10)
+    )
+    monitor._refresh_stale_components()
+    health = monitor.get_component_health("meshtastic")
+    assert health is not None
+    assert health.status == HealthStatus.DEGRADED
+    assert "stale" in health.message

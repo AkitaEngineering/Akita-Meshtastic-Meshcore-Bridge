@@ -1,4 +1,5 @@
 import json
+import socket
 import threading
 from queue import Queue
 from types import SimpleNamespace
@@ -83,10 +84,35 @@ def test_sync_api_startup_failure_is_fatal():
     server = BridgeAPIServer(bridge, host="127.0.0.1", port=8080)
 
     with patch(
-        "ammb.api.ThreadingHTTPServer",
+        "ammb.api.ReusableThreadingHTTPServer",
         side_effect=OSError("address unavailable"),
     ), pytest.raises(RuntimeError, match="configured API server"):
         server.start()
+
+
+def test_sync_api_reuses_address_and_rebinds():
+    config = make_bridge_config(api_enabled=True, api_port=0)
+    bridge = _FakeBridge(config)
+    server = BridgeAPIServer(bridge, host="127.0.0.1", port=0)
+    server.start()
+    assert server.server is not None
+    assert (
+        server.server.socket.getsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR)
+        == 1
+    )
+    port = server.port
+    status, _data = _request("127.0.0.1", port, "GET", "/api/info")
+    assert status == 200
+    server.stop()
+
+    restarted = BridgeAPIServer(bridge, host="127.0.0.1", port=port)
+    restarted.start()
+    try:
+        status, data = _request("127.0.0.1", port, "GET", "/api/info")
+        assert status == 200
+        assert data["version"] == __version__
+    finally:
+        restarted.stop()
 
 
 def test_sync_api_requires_token_when_configured():

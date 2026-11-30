@@ -53,12 +53,6 @@ class Bridge:
             max_file_size_mb=int(config.message_log_max_mb or 10),
             max_backups=int(config.message_log_max_backups or 5),
         )
-        self.health_monitor.register_component(
-            "meshtastic", HealthStatus.UNKNOWN
-        )
-        self.health_monitor.register_component(
-            "external", HealthStatus.UNKNOWN
-        )
         self.health_monitor.start_monitoring()
 
         # Initialize API server if enabled
@@ -85,6 +79,9 @@ class Bridge:
                     shutdown_event=self.shutdown_event,
                 )
                 self.handlers.append(self.meshtastic_handler)
+                self.health_monitor.register_component(
+                    "meshtastic", HealthStatus.UNKNOWN
+                )
             else:
                 self.meshtastic_handler = None
                 self.logger.info("MESHTASTIC_SERIAL_PORT not set; skipping Meshtastic handler initialization.")
@@ -98,6 +95,9 @@ class Bridge:
                     shutdown_event=self.shutdown_event,
                 )
                 self.handlers.append(self.external_handler)
+                self.health_monitor.register_component(
+                    "external", HealthStatus.UNKNOWN
+                )
             elif config.external_transport == "mqtt":
                 self.logger.info("Selected external transport: MQTT")
                 self.external_handler = MQTTHandler(
@@ -107,6 +107,9 @@ class Bridge:
                     shutdown_event=self.shutdown_event,
                 )
                 self.handlers.append(self.external_handler)
+                self.health_monitor.register_component(
+                    "external", HealthStatus.UNKNOWN
+                )
             else:
                 raise ValueError(
                     "Invalid external_transport configured: "

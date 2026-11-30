@@ -67,6 +67,23 @@ def test_bridge_retries_meshtastic_on_boot_without_exiting():
     assert fake_mt.stopped is True
 
 
+def test_omitted_meshtastic_port_is_not_a_health_component():
+    from ammb.health import HealthMonitor
+
+    config = make_bridge_config(meshtastic_port="")
+    fake_ext = _FakeExternal()
+    monitor = HealthMonitor()
+    with patch("ammb.bridge.get_health_monitor", return_value=monitor), patch(
+        "ammb.bridge.MeshcoreHandler", return_value=fake_ext
+    ):
+        bridge = Bridge(config)
+        try:
+            assert "meshtastic" not in monitor.components
+            assert "external" in monitor.components
+        finally:
+            bridge.stop()
+
+
 def test_bridge_can_fail_closed_when_retry_disabled():
     config = make_bridge_config(meshtastic_retry_on_boot=False)
     fake_mt = _FakeMeshtastic()

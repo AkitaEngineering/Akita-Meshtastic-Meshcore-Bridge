@@ -492,6 +492,8 @@ class MeshcoreHandler:
                     self.shutdown_event.wait(self.RECONNECT_DELAY_S)
                     continue
 
+            self.health_monitor.note_alive("external")
+
             # --- Read and Process Data ---
             try:
                 raw_data: Optional[bytes] = None
@@ -674,82 +676,11 @@ class MeshcoreHandler:
                 time.sleep(self.RECONNECT_DELAY_S / 2)
                 continue
 
+            self.health_monitor.note_alive("external")
             try:
                 item: Optional[Dict[str, Any]] = self.to_serial_queue.get(
                     timeout=1
                 )
-                if not item:
-                    self.to_serial_queue.task_done()
-                    continue
-                encoded_message: Optional[bytes] = None
-                if self._protocol_name == "companion_radio":
-                    encoded_message = self._encode_companion_from_meshtastic(item)
-                    if encoded_message is None:
-                        self.to_serial_queue.task_done()
-                        continue
-                else:
-                    encoded_message = self.protocol_handler.encode(item)
-
-                if encoded_message:
-                    # Truncate log for binary safety
-                    log_preview = repr(encoded_message[:50])
-                    self.logger.info(
-                        "Serial TX port %s payload %s",
-                        self.config.serial_port,
-                        log_preview,
-                    )
-
-                    send_success = False
-                    with self._lock:
-                        if self.serial_port and self.serial_port.is_open:
-                            try:
-                                self.serial_port.write(encoded_message)
-                                self.serial_port.flush()
-                                send_success = True
-                                self.metrics.record_external_sent(
-                                    len(encoded_message)
-                                )
-                                get_message_logger().log_message(
-                                    item, "meshtastic_to_external"
-                                )
-                            except serial.SerialException as e:
-                                self.logger.error(
-                                    "Serial error during send (%s): %s.",
-                                    self.config.serial_port,
-                                    e
-                                )
-                                self._close_serial()
-                            except Exception as e:
-                                self.logger.error(
-                                    "Unexpected error sending Serial "
-                                    "message: %s",
-                                    e,
-                                    exc_info=True,
-                                )
-                        else:
-                            self.logger.warning(
-                                "Serial port disconnected before send."
-                            )
-                            self._is_connected.clear()
-
-                    if send_success:
-                        # Update health on every successful send
-                        self.health_monitor.update_component(
-                            "external", HealthStatus.HEALTHY, "Serial TX sent"
-                        )
-                        self.to_serial_queue.task_done()
-                    else:
-                        self.logger.error(
-                            "Failed to send Serial message. Discarding."
-                        )
-                        self.to_serial_queue.task_done()
-                else:
-                    self.logger.error(
-                        "Failed to encode message for Serial: %s",
-                        item
-                    )
-                    self.to_serial_queue.task_done()
-
             except Empty:
                 continue
             except Exception as e:
@@ -760,6 +691,106 @@ class MeshcoreHandler:
                 )
                 self._is_connected.clear()
                 time.sleep(5)
+                continue
+
+            defer = False
+            try:
+                if not item:
+                    continue
+                encoded_message: Optional[bytes] = None
+                if self._protocol_name == "companion_radio":
+                    encoded_message = self._encode_companion_from_meshtastic(
+                        item
+                    )
+                    if encoded_message is None:
+                        continue
+                else:
+                    encoded_message = self.protocol_handler.encode(item)
+
+                if not encoded_message:
+                    self.logger.error(
+                        "Failed to encode message for Serial: %s",
+                        item,
+                    )
+                    continue
+
+                log_preview = repr(encoded_message[:50])
+                self.logger.info(
+                    "Serial TX port %s payload %s",
+                    self.config.serial_port,
+                    log_preview,
+                )
+
+                send_success = False
+                serial_error: Optional[Exception] = None
+                with self._lock:
+                    if self.serial_port and self.serial_port.is_open:
+                        try:
+                            self.serial_port.write(encoded_message)
+                            self.serial_port.flush()
+                            send_success = True
+                            self.metrics.record_external_sent(
+                                len(encoded_message)
+                            )
+                            get_message_logger().log_message(
+                                item, "meshtastic_to_external"
+                            )
+                        except serial.SerialException as e:
+                            # Closed outside the lock. _close_serial takes
+                            # the same non-reentrant lock.
+                            serial_error = e
+                        except Exception as e:
+                            self.logger.error(
+                                "Unexpected error sending Serial message: %s",
+                                e,
+                                exc_info=True,
+                            )
+                    else:
+                        self.logger.warning(
+                            "Serial port disconnected before send."
+                        )
+                        self._is_connected.clear()
+                        defer = True
+
+                if serial_error is not None:
+                    self.logger.error(
+                        "Serial error during send (%s): %s.",
+                        self.config.serial_port,
+                        serial_error,
+                    )
+                    self._close_serial()
+                    defer = True
+
+                if send_success:
+                    self.health_monitor.update_component(
+                        "external", HealthStatus.HEALTHY, "Serial TX sent"
+                    )
+                elif not defer:
+                    self.logger.error(
+                        "Failed to send Serial message. Discarding."
+                    )
+            except Exception as e:
+                self.logger.error(
+                    "Critical error in serial_sender_loop: %s",
+                    e,
+                    exc_info=True,
+                )
+                self._is_connected.clear()
+                time.sleep(5)
+            finally:
+                if defer and item:
+                    try:
+                        self.to_serial_queue.put_nowait(item)
+                        self.logger.warning(
+                            "Serial link dropped; message queued for retry."
+                        )
+                    except Full:
+                        self.logger.warning(
+                            "Serial queue full; dropping deferred message."
+                        )
+                        self.metrics.record_dropped("external")
+                    self.shutdown_event.wait(self.RECONNECT_DELAY_S / 2)
+                self.to_serial_queue.task_done()
 
         self.logger.info("Serial sender loop stopped.")
 

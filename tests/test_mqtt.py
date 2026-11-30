@@ -94,6 +94,28 @@ def test_mqtt_rate_limit_drops_excess_messages():
     assert to_mesh.qsize() == 1
 
 
+def test_mqtt_publish_no_conn_requeues_message(mqtt_handler):
+    handler, _to_mesh, from_mesh, shutdown = mqtt_handler
+    client = MagicMock()
+    client.is_connected.return_value = True
+    handler.client = client
+    handler._mqtt_connected.set()
+    from_mesh.put({"type": "meshtastic_message", "payload": "keep"})
+
+    def _reject(*_args, **_kwargs):
+        shutdown.set()
+        import paho.mqtt.client as paho_mqtt
+
+        return SimpleNamespace(rc=paho_mqtt.MQTT_ERR_NO_CONN)
+
+    client.publish.side_effect = _reject
+    handler._mqtt_publisher_loop()
+
+    recovered = from_mesh.get_nowait()
+    assert recovered["payload"] == "keep"
+    assert not handler._mqtt_connected.is_set()
+
+
 def test_mqtt_publisher_sends_json_payload(mqtt_handler):
     handler, _to_mesh, from_mesh, shutdown = mqtt_handler
     handler.metrics = MagicMock()
@@ -180,11 +202,13 @@ def test_rejected_publish_is_not_counted_as_sent(mqtt_handler):
 
     def reject(*args, **kwargs):
         shutdown.set()
-        return SimpleNamespace(rc=mqtt.MQTT_ERR_NO_CONN)
+        return SimpleNamespace(rc=mqtt.MQTT_ERR_QUEUE_SIZE)
 
     handler.client.publish.side_effect = reject
     handler._mqtt_publisher_loop()
     handler.metrics.record_external_sent.assert_not_called()
     handler.metrics.record_dropped.assert_called_once_with("external")
-    assert not handler._mqtt_connected.is_set()
+    handler.metrics.record_error.assert_called_once_with("external")
+    assert handler._mqtt_connected.is_set()
+    assert from_mesh.empty()
     assert from_mesh.unfinished_tasks == 0

@@ -6,7 +6,7 @@ import pytest
 from pubsub import pub
 
 from ammb.meshcore_handler import MeshcoreHandler
-from ammb.meshtastic_handler import MeshtasticHandler
+from ammb.meshtastic_handler import MeshtasticHandler, _format_node_id
 from tests.conftest import make_bridge_config
 
 
@@ -69,6 +69,45 @@ def test_meshtastic_disconnect_subscription_tracks_current_interface():
             handler.stop()
     assert not pub.isSubscribed(handler._on_meshtastic_disconnect, "meshtastic.connection.lost")
     assert not pub.isSubscribed(handler._on_meshtastic_receive, "meshtastic.receive")
+
+
+def test_format_node_id_preserves_high_bit_and_width():
+    assert _format_node_id(0xAB) == "!000000ab"
+    assert _format_node_id(0xA2EB419C) == "!a2eb419c"
+    assert _format_node_id(0xA2EB419C - 2**32) == "!a2eb419c"
+
+
+def test_high_bit_sender_id_is_forwarded():
+    handler = _handler()
+    sender = 0xA2EB419C - 2**32
+    handler._on_meshtastic_receive(_packet(sender=sender), MagicMock())
+    message = handler.to_external_queue.get_nowait()
+    assert message["sender_meshtastic_id"] == "!a2eb419c"
+
+
+def test_disconnected_send_is_requeued():
+    handler = _handler()
+    handler._is_connected.set()
+    interface = MagicMock()
+
+    def _fail_send(*_args, **_kwargs):
+        handler.shutdown_event.set()
+        raise Exception("Not connected")
+
+    interface.sendText.side_effect = _fail_send
+    handler.interface = interface
+    handler.to_meshtastic_queue.put(
+        {
+            "destination": "^all",
+            "text": "keep me",
+            "channel_index": 0,
+            "want_ack": False,
+        }
+    )
+    handler._meshtastic_sender_loop()
+    assert not handler._is_connected.is_set()
+    item = handler.to_meshtastic_queue.get_nowait()
+    assert item["text"] == "keep me"
 
 
 def test_packets_from_another_interface_are_ignored():

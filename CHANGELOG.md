@@ -1,6 +1,6 @@
 # Changelog - Major Enhancements
 
-**Last Updated: August 17, 2026**
+**Last Updated: November 30, 2026**
 
 ## Version 2.2.0 - Production Hardening (August 17, 2026)
 
@@ -28,6 +28,13 @@
 - **Channel keys.** Default Public channel key is included. Extra secrets and `#hashtag` rooms are configured with `MESHCORE_CHANNEL_KEY` / `MESHCORE_CHANNEL_KEYS`.
 
 ### Reliability fixes
+- Keep a quiet but connected link healthy. Workers refresh a heartbeat while the radio or broker is up, so `/api/health` no longer flips to degraded after a minute without traffic. A Meshtastic port that is left blank is not registered as a component.
+- Rebind the REST API after a restart. `SO_REUSEADDR` is applied before the listening socket binds, so a command-center restart or a fast process restart can take the same port while old clients are in `TIME_WAIT`.
+- Preserve Meshtastic node IDs whose high bit is set. Those values stay eight hex digits, so loopback detection and forwarded names still match.
+- Retry a message when the Meshtastic, MQTT, or serial link drops during send instead of discarding it.
+- Close the serial port after a write error without deadlocking the sender. The close path takes the same lock the sender was already holding.
+- Remember a MeshCore observer packet hash only after the text is queued. A full Meshtastic queue no longer makes a later MQTT redelivery look like a duplicate.
+- Finish message-log queue accounting when a write fails.
 - Default omitted Meshtastic channels to channel 0 and preserve eight-digit node IDs for forwarding and loopback detection.
 - Reconnect after Meshtastic connection-loss events and ignore events from unrelated interfaces.
 - Retry failed MQTT client setup, report live MQTT connection status in both APIs, and count rejected publishes as failures.

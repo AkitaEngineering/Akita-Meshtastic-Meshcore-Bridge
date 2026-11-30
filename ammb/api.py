@@ -204,6 +204,16 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         self.wfile.write(response)
 
 
+class ReusableThreadingHTTPServer(ThreadingHTTPServer):
+    """HTTP server that can rebind while old connections are in TIME_WAIT.
+
+    ``allow_reuse_address`` is read inside ``TCPServer.__init__`` during
+    ``server_bind``. Setting it after construction does not affect the socket.
+    """
+
+    allow_reuse_address = True
+
+
 class BridgeAPIServer:
     """REST API server for the bridge."""
 
@@ -226,11 +236,10 @@ class BridgeAPIServer:
             return BridgeAPIHandler(self.bridge, *args, **kwargs)
 
         try:
-            self.server = ThreadingHTTPServer(
+            self.server = ReusableThreadingHTTPServer(
                 (self.host, self.port), handler_factory
             )
             self.server.daemon_threads = True
-            self.server.allow_reuse_address = True
             self.port = self.server.server_address[1]
             self.server_thread = threading.Thread(
                 target=self._serve, daemon=True, name="BridgeAPI"

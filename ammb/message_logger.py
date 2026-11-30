@@ -101,15 +101,17 @@ class MessageLogger:
         while not self._shutdown_event.is_set():
             try:
                 message = self._message_queue.get(timeout=1)
-                if message:
-                    self._write_message(message)
-                    self._message_queue.task_done()
             except Empty:
                 continue
+            try:
+                if message:
+                    self._write_message(message)
             except Exception as e:
                 self.logger.error(
                     "Error in message logger worker: %s", e, exc_info=True
                 )
+            finally:
+                self._message_queue.task_done()
 
     def _write_message(self, message: Dict[str, Any]):
         """Write a message to the log file."""

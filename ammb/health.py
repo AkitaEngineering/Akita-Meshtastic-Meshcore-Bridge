@@ -95,6 +95,18 @@ class HealthMonitor:
                     name,
                 )
 
+    def note_alive(self, name: str) -> None:
+        """Refresh a component heartbeat without changing its status.
+
+        Connected links call this while they are idle so a quiet radio is
+        not reported as degraded. A stopped worker stops refreshing, and the
+        stale check can still mark that component degraded.
+        """
+        with self._lock:
+            component = self.components.get(name)
+            if component is not None:
+                component.last_check = datetime.now()
+
     def get_component_health(self, name: str) -> Optional[ComponentHealth]:
         """Get health status for a specific component."""
         with self._lock:
@@ -153,27 +165,30 @@ class HealthMonitor:
             self._monitor_thread.join(timeout=5)
         self.logger.info("Health monitoring stopped")
 
+    def _refresh_stale_components(self) -> None:
+        """Mark components degraded when their heartbeat has stopped."""
+        stale_threshold = timedelta(seconds=self.check_interval * 2)
+        now = datetime.now()
+        stale_names = []
+
+        with self._lock:
+            for name, comp in list(self.components.items()):
+                if (now - comp.last_check) <= stale_threshold:
+                    continue
+                if comp.status == HealthStatus.UNHEALTHY:
+                    continue
+                comp.status = HealthStatus.DEGRADED
+                comp.message = "Health check stale; no recent updates"
+                stale_names.append(name)
+
+        for name in stale_names:
+            self.logger.warning("Component %s health check is stale", name)
+
     def _monitor_loop(self):
         """Background monitoring loop."""
         while self._monitoring:
             try:
-                # Check for stale components (no update in 2x check interval)
-                stale_threshold = timedelta(seconds=self.check_interval * 2)
-                now = datetime.now()
-
-                with self._lock:
-                    for name, comp in list(self.components.items()):
-                        if (now - comp.last_check) > stale_threshold:
-                            if comp.status != HealthStatus.UNHEALTHY:
-                                self.logger.warning(
-                                    "Component %s health check is stale",
-                                    name,
-                                )
-                                comp.status = HealthStatus.DEGRADED
-                                comp.message = (
-                                    "Health check stale; no recent updates"
-                                )
-
+                self._refresh_stale_components()
                 self._stop_event.wait(self.check_interval)
             except Exception as e:
                 self.logger.error(

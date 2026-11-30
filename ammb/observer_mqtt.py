@@ -78,16 +78,32 @@ class SeenHashCache:
         self._max_size = max(1, max_size)
         self._items: OrderedDict[str, None] = OrderedDict()
 
-    def seen(self, packet_hash: str) -> bool:
-        key = packet_hash.strip().upper()
-        if not key:
+    def _key(self, packet_hash: str) -> str:
+        return (packet_hash or "").strip().upper()
+
+    def contains(self, packet_hash: str) -> bool:
+        """Return True when the hash was already remembered."""
+        key = self._key(packet_hash)
+        if not key or key not in self._items:
             return False
-        if key in self._items:
-            self._items.move_to_end(key)
-            return True
+        self._items.move_to_end(key)
+        return True
+
+    def remember(self, packet_hash: str) -> None:
+        """Record a hash. Empty values are ignored."""
+        key = self._key(packet_hash)
+        if not key:
+            return
         self._items[key] = None
+        self._items.move_to_end(key)
         if len(self._items) > self._max_size:
             self._items.popitem(last=False)
+
+    def seen(self, packet_hash: str) -> bool:
+        """Return True if the hash is a duplicate, otherwise remember it."""
+        if self.contains(packet_hash):
+            return True
+        self.remember(packet_hash)
         return False
 
 

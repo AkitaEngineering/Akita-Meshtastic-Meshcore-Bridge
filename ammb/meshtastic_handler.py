@@ -22,6 +22,16 @@ from .rate_limiter import limiter_from_config
 from .validator import MessageValidator
 
 
+def _format_node_id(node_num: int) -> str:
+    """Format a Meshtastic node number as ``!`` plus eight hex digits.
+
+    Packet ``from`` values are fixed32. Some protobuf decoders surface the
+    high bit as a negative Python int. Masking keeps loopback detection and
+    forwarded IDs stable for those nodes.
+    """
+    return f"!{node_num & 0xFFFFFFFF:08x}"
+
+
 class MeshtasticHandler:
     """Manages connection and communication with the Meshtastic network."""
 
@@ -88,7 +98,7 @@ class MeshtasticHandler:
                     retry_count += 1
 
                 if my_info and "num" in my_info:
-                    self.my_node_id = f"!{my_info['num']:08x}"
+                    self.my_node_id = _format_node_id(my_info["num"])
                     user_id = my_info.get("user", {}).get("id", "N/A")
                     self.logger.info(
                         "Connected to Meshtastic device. Node ID: %s (%s)",
@@ -264,7 +274,7 @@ class MeshtasticHandler:
 
             sender_id_num = packet.get("from")
             sender_id_hex = (
-                f"!{sender_id_num:08x}"
+                _format_node_id(sender_id_num)
                 if isinstance(sender_id_num, int)
                 else "UNKNOWN"
             )
@@ -373,6 +383,21 @@ class MeshtasticHandler:
                 exc_info=True,
             )
 
+    def _defer_meshtastic_send(self, item: Dict[str, Any]) -> None:
+        """Put a message back after the radio drops it mid-send."""
+        self._is_connected.clear()
+        try:
+            self.to_meshtastic_queue.put_nowait(item)
+            self.logger.warning(
+                "Meshtastic link dropped; message queued for retry."
+            )
+        except Full:
+            self.logger.warning(
+                "Meshtastic queue full; dropping deferred message."
+            )
+            self.metrics.record_dropped("meshtastic")
+        self.shutdown_event.wait(self._reconnect_delay())
+
     def _meshtastic_sender_loop(self):
         self.logger.info("Meshtastic sender loop started.")
         while not self.shutdown_event.is_set():
@@ -384,12 +409,26 @@ class MeshtasticHandler:
                     self.shutdown_event.wait(self._reconnect_delay())
                     continue
 
+            self.health_monitor.note_alive("meshtastic")
             try:
                 item: Optional[Dict[str, Any]] = self.to_meshtastic_queue.get(
                     timeout=1
                 )
+            except Empty:
+                continue
+            except Exception as e:
+                self.logger.error(
+                    "Critical error in meshtastic_sender_loop: %s",
+                    e,
+                    exc_info=True,
+                )
+                self._is_connected.clear()
+                self.shutdown_event.wait(self._reconnect_delay())
+                continue
+
+            defer = False
+            try:
                 if not item:
-                    self.to_meshtastic_queue.task_done()
                     continue
 
                 # Validate and sanitize message
@@ -402,7 +441,6 @@ class MeshtasticHandler:
                         error_msg,
                     )
                     self.metrics.record_error("meshtastic")
-                    self.to_meshtastic_queue.task_done()
                     continue
 
                 # Check rate limit
@@ -413,7 +451,6 @@ class MeshtasticHandler:
                     self.metrics.record_rate_limit_violation(
                         "meshtastic_sender"
                     )
-                    self.to_meshtastic_queue.task_done()
                     continue
 
                 # Sanitize message
@@ -424,66 +461,64 @@ class MeshtasticHandler:
                 channel_index = item.get("channel_index", 0)
                 want_ack = item.get("want_ack", False)
 
-                if destination and isinstance(text_to_send, str):
-                    log_payload = (
-                        (text_to_send[:100] + "...")
-                        if len(text_to_send) > 100
-                        else text_to_send
+                if not (destination and isinstance(text_to_send, str)):
+                    continue
+
+                log_payload = (
+                    (text_to_send[:100] + "...")
+                    if len(text_to_send) > 100
+                    else text_to_send
+                )
+                self.logger.info(
+                    "Meshtastic TX -> Dest: %s, Payload: '%s'",
+                    destination,
+                    log_payload,
+                )
+
+                # Log outgoing protobuf as JSON if possible
+                try:
+                    if (
+                        self.interface
+                        and hasattr(self.interface, "myInfo")
+                        and self.interface.myInfo
+                    ):
+                        json_str = MessageToJson(self.interface.myInfo)
+                        self.logger.debug(
+                            "Raw protobuf (outgoing) as JSON: %s", json_str
+                        )
+                except Exception as e:
+                    self.logger.debug(
+                        "Could not convert outgoing protobuf to JSON: %s", e
                     )
-                    self.logger.info(
-                        "Meshtastic TX -> Dest: %s, Payload: '%s'",
-                        destination,
-                        log_payload,
-                    )
 
-                    # Log outgoing protobuf as JSON if possible
-                    try:
-                        if self.interface and hasattr(self.interface, 'myInfo') and self.interface.myInfo:
-                            # myInfo is a protobuf object
-                            json_str = MessageToJson(self.interface.myInfo)
-                            self.logger.debug("Raw protobuf (outgoing) as JSON: %s", json_str)
-                    except Exception as e:
-                        self.logger.debug("Could not convert outgoing protobuf to JSON: %s", e)
-
-                    with self._lock:
-                        if self.interface and self._is_connected.is_set():
-                            try:
-                                self.interface.sendText(
-                                    text=text_to_send,
-                                    destinationId=destination,
-                                    channelIndex=channel_index,
-                                    wantAck=want_ack,
-                                )
-                                payload_size = len(
-                                    text_to_send.encode("utf-8")
-                                )
-                                self.metrics.record_meshtastic_sent(
-                                    payload_size
-                                )
-                                get_message_logger().log_message(
-                                    item, "external_to_meshtastic"
-                                )
-                                self.health_monitor.update_component(
-                                    "meshtastic",
-                                    HealthStatus.HEALTHY,
-                                    "Meshtastic TX sent",
-                                )
-                            except Exception as e:
-                                self.logger.error(
-                                    "Error sending Meshtastic message: %s",
-                                    e,
-                                )
-                                if "Not connected" in str(e):
-                                    self._is_connected.clear()
-                        else:
-                            self._is_connected.clear()
-
-                    self.to_meshtastic_queue.task_done()
-                else:
-                    self.to_meshtastic_queue.task_done()
-
-            except Empty:
-                continue
+                with self._lock:
+                    if self.interface and self._is_connected.is_set():
+                        try:
+                            self.interface.sendText(
+                                text=text_to_send,
+                                destinationId=destination,
+                                channelIndex=channel_index,
+                                wantAck=want_ack,
+                            )
+                            payload_size = len(text_to_send.encode("utf-8"))
+                            self.metrics.record_meshtastic_sent(payload_size)
+                            get_message_logger().log_message(
+                                item, "external_to_meshtastic"
+                            )
+                            self.health_monitor.update_component(
+                                "meshtastic",
+                                HealthStatus.HEALTHY,
+                                "Meshtastic TX sent",
+                            )
+                        except Exception as e:
+                            self.logger.error(
+                                "Error sending Meshtastic message: %s",
+                                e,
+                            )
+                            if "Not connected" in str(e):
+                                defer = True
+                    else:
+                        defer = True
             except Exception as e:
                 self.logger.error(
                     "Critical error in meshtastic_sender_loop: %s",
@@ -492,5 +527,9 @@ class MeshtasticHandler:
                 )
                 self._is_connected.clear()
                 self.shutdown_event.wait(self._reconnect_delay())
+            finally:
+                if defer and item:
+                    self._defer_meshtastic_send(item)
+                self.to_meshtastic_queue.task_done()
 
         self.logger.info("Meshtastic sender loop stopped.")

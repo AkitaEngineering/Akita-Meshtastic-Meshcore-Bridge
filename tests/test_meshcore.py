@@ -865,6 +865,36 @@ class TestMeshcoreHandler:
         from_mesh_q.join()
 
     @patch("ammb.meshcore_handler.serial.Serial")
+    def test_write_error_requeues_without_deadlock(
+        self, mock_serial_cls, handler_parts
+    ):
+        import serial
+
+        config, _to_mesh_q, from_mesh_q, shutdown = handler_parts
+        from ammb.meshcore_handler import MeshcoreHandler
+
+        mock_port = MagicMock()
+        mock_port.is_open = True
+        mock_serial_cls.return_value = mock_port
+
+        handler = MeshcoreHandler(config, _to_mesh_q, from_mesh_q, shutdown)
+        handler.connect()
+        mock_port.write.side_effect = serial.SerialException("port lost")
+        from_mesh_q.put({"payload": "keep me", "destination_meshtastic_id": "^all"})
+
+        worker = threading.Thread(target=handler._serial_sender_loop)
+        worker.start()
+        worker.join(1.0)
+        shutdown.set()
+        worker.join(2.0)
+
+        assert not worker.is_alive()
+        recovered = []
+        while not from_mesh_q.empty():
+            recovered.append(from_mesh_q.get_nowait())
+        assert any(item.get("payload") == "keep me" for item in recovered)
+
+    @patch("ammb.meshcore_handler.serial.Serial")
     def test_companion_handshake_sent(self, mock_serial_cls, handler_parts):
         config, to_mesh_q, from_mesh_q, shutdown = handler_parts
         from ammb.meshcore_handler import MeshcoreHandler
