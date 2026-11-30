@@ -16,7 +16,7 @@ def _write_config(path, extra=""):
 
 
 def test_package_version_is_canonical():
-    assert __version__ == "2.2.0"
+    assert __version__ == "2.3.0"
 
 
 def test_load_config_reads_production_settings(tmp_path):

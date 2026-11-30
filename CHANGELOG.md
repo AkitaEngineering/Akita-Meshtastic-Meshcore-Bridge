@@ -20,7 +20,9 @@
 - `run_bridge.py` and `run_bridge_async.py` accept `--config` and `AMMB_CONFIG`.
 - Removed scratch `tmp_*` files from the repository.
 
-## Unreleased
+## Version 2.3.0 - Observer MQTT and release hardening (November 30, 2026)
+
+Package, API `/api/info`, and `ammb.__version__` report `2.3.0`.
 
 ### MeshCore observer MQTT
 - **Accept observer PACKET JSON on MQTT.** MeshCore observer firmware publishes LetsMesh-style frames (`type=PACKET`, `raw` hex, `packet_type`) on `meshcore/{IATA}/{device}/packets`. Those frames no longer fail validation with `Missing 'payload' or 'payload_json'`. Decryptable group text (`packet_type` 5) is forwarded to Meshtastic. Status, neighbors, adverts, and encrypted direct messages are ignored.

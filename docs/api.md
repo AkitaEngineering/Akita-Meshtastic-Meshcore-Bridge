@@ -167,7 +167,7 @@ Get basic bridge information.
 ```json
 {
   "name": "Akita Meshtastic Meshcore Bridge",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "external_transport": "serial",
   "meshtastic_connected": true,
   "external_connected": true
