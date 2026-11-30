@@ -1,6 +1,6 @@
 # Architecture Documentation
 
-**Last Updated: August 17, 2026**
+**Last Updated: November 30, 2026**
 
 This document describes the architecture and design of the Akita Meshtastic Meshcore Bridge (AMMB).
 
@@ -51,12 +51,11 @@ The command center is implemented in `ammb/tui.py`. It launches the synchronous 
    - Integrates with metrics, health monitoring, validation, and rate limiting
 
 4. **External Handlers**
-   - **Sync Serial Handler** (`ammb/meshcore_handler.py`): Manages serial port communication
-   - **Sync MQTT Handler** (`ammb/mqtt_handler.py`): Manages MQTT broker communication
-   - **Async Serial Handler** (`ammb/meshcore_async_handler.py`): Async MeshCore integration
-   - **Async MQTT Handler** (`ammb/mqtt_async_handler.py`): Async MQTT integration
-   - All handlers support bidirectional message flow in their respective runtimes
-   - All handlers integrate with metrics, health monitoring, validation, and rate limiting where applicable
+   - **Serial Handler** (`ammb/meshcore_handler.py`): Serial communication, including MeshCore companion framing
+   - **MQTT Handler** (`ammb/mqtt_handler.py`): MQTT broker communication, including MeshCore observer PACKET JSON
+   - Both handlers move messages in both directions through the shared queues
+   - Both integrate with metrics, health monitoring, validation, and rate limiting
+   - `ammb/meshcore_async_handler.py` and `ammb/mqtt_async_handler.py` remain in the tree and are not used by `run_bridge_async.py`
 
 5. **Protocol Handlers** (`ammb/protocol.py`, `ammb/observer_mqtt.py`)
    - Abstract base class for serial protocols
@@ -80,7 +79,7 @@ The command center is implemented in `ammb/tui.py`. It launches the synchronous 
 8. **Health Monitor** (`ammb/health.py`)
    - Real-time component health tracking
    - Health status levels: HEALTHY, DEGRADED, UNHEALTHY, UNKNOWN
-   - Automatic stale component detection
+   - Automatic stale component detection. Connected workers refresh a heartbeat while idle. A component with no heartbeat for two monitor intervals (60 seconds) is marked DEGRADED unless it is already UNHEALTHY
    - Background monitoring thread
    - Global singleton instance
 
@@ -167,7 +166,7 @@ The bridge uses two internal queues:
 
 Both queues are thread-safe and have configurable maximum sizes. When a queue is full, incoming messages are dropped with a warning logged.
 
-These queues are used directly by the synchronous bridge and the terminal command center. The async runtime uses async handler coordination instead of the synchronous queue pair.
+`run_bridge.py`, `run_bridge_tui.py`, and `run_bridge_async.py` all use this queue pair. The async entry point runs the same threaded `Bridge` on a background thread.
 
 ## Connection Management
 

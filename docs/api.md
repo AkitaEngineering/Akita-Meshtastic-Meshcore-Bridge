@@ -1,6 +1,6 @@
 # REST API Documentation
 
-**Last Updated: August 17, 2026**
+**Last Updated: November 30, 2026**
 
 The Akita Meshtastic Meshcore Bridge (AMMB) includes an optional REST API server for monitoring and controlling the bridge. The API is disabled by default and can be enabled by setting `API_ENABLED = True` in `config.ini`.
 
@@ -28,6 +28,8 @@ http://API_HOST:API_PORT
 ```
 
 Default: `http://127.0.0.1:8080`
+
+The server sets `SO_REUSEADDR` before it binds, so a restart can listen on the same port while the previous socket is in `TIME_WAIT`.
 
 ## Endpoints
 
@@ -161,7 +163,7 @@ curl http://localhost:8080/api/status
 
 ### GET /api/info
 
-Get basic bridge information.
+Get basic bridge information. `version` is `ammb.__version__` (currently `2.3.0`).
 
 **Response:**
 ```json

@@ -1,5 +1,9 @@
 # Akita Meshtastic Meshcore Bridge Deployment Guide
 
+Current release: [2.3.0](https://github.com/AkitaEngineering/Akita-Meshtastic-Meshcore-Bridge/releases/tag/v2.3.0).
+
+Operator guides: [Usage](docs/usage.md), [Configuration](docs/configuration.md), [REST API](docs/api.md).
+
 ## Prerequisites
 - Python 3.10+ (recommended: 3.11 or 3.12)
 - All hardware connected and serial ports identified

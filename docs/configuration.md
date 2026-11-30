@@ -1,6 +1,6 @@
 # Configuration Guide
 
-**Last Updated: August 17, 2026**
+**Last Updated: November 30, 2026**
 
 The Akita Meshtastic Meshcore Bridge (AMMB) uses a configuration file named `config.ini` located in the project's root directory. Copy `examples/config.ini.example` to `config.ini` and modify it according to your setup.
 
@@ -17,8 +17,8 @@ All settings are placed under the `[DEFAULT]` section.
     * **Finding the port:**
         * Use the command `meshtastic --port list`.
         * Check your operating system's device manager or `/dev` directory.
-    * **Required:** Yes
-    * **Default:** `/dev/ttyUSB0`
+    * **Required:** No. Set this to bridge a Meshtastic radio. A missing or blank value skips the Meshtastic handler, and that radio is omitted from health.
+    * **Example:** `/dev/ttyUSB0` in `examples/config.ini.example`
 
 ### External Transport Selection
 
@@ -298,7 +298,9 @@ These settings are only used when `EXTERNAL_TRANSPORT = mqtt`.
     * **Default:** `None`
 
 > [!NOTE]
-> If `MESHTASTIC_CHANNEL_INDEX` is defined in the configuration file then `MESHCORE_CHANNEL_INDEX` is also required and vice versa
+> Serial channel mapping runs only when both indexes are set. MeshCore traffic on `MESHCORE_CHANNEL_INDEX` is forwarded onto `MESHTASTIC_CHANNEL_INDEX`, and Meshtastic traffic on that index is forwarded onto the MeshCore index. Other channels are not queued on the serial path. If only one index is set, serial mapping does not run and the log says channel filtering is disabled. Values outside 0–7 are ignored.
+>
+> MQTT observer delivery uses `MESHTASTIC_CHANNEL_INDEX` on its own as the Meshtastic destination channel when that value is set. `MESHCORE_CHANNEL_INDEX` is not required for MQTT.
 
 ### Logging Settings
 

@@ -765,10 +765,9 @@ def build_controls_panel(
     if snapshot.last_error:
         table.add_row("Last Error", snapshot.last_error)
 
-    hints = Text(
-        "S start/stop  R restart  M reset metrics  P pause logs  C clear logs  Q quit",
-        style=PALETTE["gray"],
-    )
+    hints = Text(style=PALETTE["gray"])
+    hints.append("S start/stop    R restart    M reset metrics\n")
+    hints.append("P pause logs    C clear logs    Q quit")
     return Group(_section_title("CONTROL SURFACE"), Text(""), table, Text(""), hints)
 
 
@@ -907,7 +906,11 @@ class BridgeDashboardApp(App[None]):
     }
 
     #controls-card {
-        height: 16;
+        height: auto;
+    }
+
+    #controls-summary {
+        height: auto;
     }
 
     .button-row {

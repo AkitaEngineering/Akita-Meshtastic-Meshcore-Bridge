@@ -1,6 +1,6 @@
 # Development Guide
 
-**Last Updated: August 17, 2026**
+**Last Updated: November 30, 2026**
 
 This guide provides instructions for setting up a development environment, running tests, and contributing to the Akita Meshtastic Meshcore Bridge (AMMB) project.
 
@@ -12,8 +12,8 @@ Python 3.10+; CI runs 3.10, 3.11, and 3.12. The dev toolchain requires
 
 1. **Clone the repository:**
    ```bash
-   git clone https://github.com/AkitaEngineering/akita-meshtastic-meshcore-bridge.git
-   cd akita-meshtastic-meshcore-bridge
+   git clone https://github.com/AkitaEngineering/Akita-Meshtastic-Meshcore-Bridge.git
+   cd Akita-Meshtastic-Meshcore-Bridge
    ```
 
 2. **Create and activate a Python virtual environment:**
@@ -34,51 +34,46 @@ Python 3.10+; CI runs 3.10, 3.11, and 3.12. The dev toolchain requires
 ## Project Structure
 
 ```
-akita-meshtastic-meshcore-bridge/
-├── ammb/                    # Main package
+Akita-Meshtastic-Meshcore-Bridge/
+├── ammb/                         # Main package
 │   ├── __init__.py
-│   ├── api.py               # Sync REST API server
-│   ├── api_async.py         # Async REST API server
-│   ├── bridge.py            # Sync bridge orchestrator
-│   ├── bridge_async.py      # Async bridge orchestrator
-│   ├── config_handler.py    # Configuration management
-│   ├── health.py            # Health monitoring
-│   ├── meshcore_handler.py  # Sync serial handler
-│   ├── meshcore_async_handler.py # Async serial handler
-│   ├── meshtastic_handler.py # Meshtastic network handler
-│   ├── message_logger.py    # Message persistence
-│   ├── metrics.py           # Metrics collection
-│   ├── mqtt_handler.py      # Sync MQTT handler
-│   ├── mqtt_async_handler.py # Async MQTT handler
-│   ├── observer_mqtt.py     # MeshCore observer PACKET JSON codec
-│   ├── protocol.py          # Serial protocol handlers
-│   ├── rate_limiter.py      # Rate limiting
-│   ├── tui.py               # Textual command center
-│   ├── utils.py             # Utility functions
-│   └── validator.py         # Message validation
-├── tests/                   # Test suite
-│   ├── __init__.py
-│   ├── conftest.py
-│   ├── test_config_handler.py
-│   ├── test_protocol.py
-│   ├── test_tui.py
-│   └── test_run_bridge_tui.py
-├── docs/                    # Documentation
-│   ├── api.md
-│   ├── architecture.md
-│   ├── configuration.md
-│   ├── development.md
-│   └── usage.md
-├── examples/                # Example files
-│   ├── config.ini.example
-│   └── meshcore_simulator.py
-├── run_bridge.py            # Sync runtime entry point
-├── run_bridge_async.py      # Async runtime entry point
-├── run_bridge_tui.py        # Full-screen terminal command center entry point
-├── requirements.txt         # Runtime dependencies
-├── requirements-dev.txt     # Development dependencies
-└── README.md                # Project overview
+│   ├── api.py                    # Sync REST API server
+│   ├── api_async.py              # FastAPI server used by the async entry point
+│   ├── bridge.py                 # Production bridge orchestrator
+│   ├── bridge_async.py           # Runs Bridge on a background thread
+│   ├── config_handler.py         # Configuration management
+│   ├── health.py                 # Health monitoring
+│   ├── meshcore_handler.py       # Serial handler
+│   ├── meshcore_async_handler.py # Unused by the entry points
+│   ├── meshtastic_handler.py     # Meshtastic network handler
+│   ├── message_logger.py         # Message persistence
+│   ├── metrics.py                # Metrics collection
+│   ├── mqtt_handler.py           # MQTT handler
+│   ├── mqtt_async_handler.py     # Unused by the entry points
+│   ├── observer_mqtt.py          # MeshCore observer PACKET JSON codec
+│   ├── preflight.py              # Startup checks for --check
+│   ├── protocol.py               # Serial protocol handlers
+│   ├── rate_limiter.py           # Rate limiting
+│   ├── tui.py                    # Textual command center
+│   ├── utils.py                  # Utility functions
+│   ├── validator.py              # Message validation
+│   └── version.py                # Package version
+├── tests/                        # pytest suite, one module per area
+├── docs/                         # Operator and API documentation
+│   └── images/                   # Command center screenshots
+├── examples/                     # Example configs and the serial simulator
+├── packaging/ammb.service        # systemd unit
+├── run_bridge.py                 # Headless production entry point
+├── run_bridge_async.py           # Same bridge, optional in-process FastAPI
+├── run_bridge_tui.py             # Full-screen terminal command center
+├── requirements.txt              # Runtime dependencies
+├── requirements-dev.txt          # Development dependencies
+├── DEPLOYMENT.md                 # Production deployment
+├── CHANGELOG.md
+└── README.md
 ```
+
+`pytest` discovers every `tests/test_*.py` module. `run_bridge_async.py` uses `bridge.py` and `api_async.py`. The `*_async_handler.py` modules are not on that path.
 
 ## Running Tests
 
@@ -143,14 +138,12 @@ We use `flake8` for checking code style against PEP 8 guidelines and common erro
    flake8 ammb/bridge.py
    ```
 
-### Project linting policy ✅
+### Project linting policy
 
 - **Max line length:** 120 characters in CI (flake8 E501). Prefer wrapping new code closer to 79 when it stays readable.
-- **Third-party packages:** Do **not** edit files under `.venv` or other external package directories to satisfy linter rules. Instead, exclude those directories from lint runs (we include `.venv` in the project's `.flake8` file).
-- **Logging:** Prefer parameterized logging calls (e.g., `logger.info("Connected to %s", port)`) instead of long f-strings to keep messages shorter and avoid unnecessary formatting overhead.
-- **Fix process:** When addressing E501 issues in project files, make conservative, behavior-preserving edits (wrap strings, reflow docstrings, or adjust logging). Re-run tests and `mypy` after each change to ensure no regressions.
-
-Example: In this revision we fixed several E501 cases in `ammb/` and `examples/` by wrapping long strings and using parameterized logging; tests and `mypy` were re-run to confirm the project remains correct.
+- **Third-party packages:** Do not edit files under `.venv` or other external package directories to satisfy linter rules. Exclude those directories from lint runs (`.venv` is listed in `.flake8`).
+- **Logging:** Prefer parameterized logging calls (for example, `logger.info("Connected to %s", port)`) instead of long f-strings.
+- **Fix process:** When addressing E501 issues in project files, make conservative, behavior-preserving edits. Re-run tests and `mypy` after each change.
 
 ## Static Type Checking
 
@@ -239,7 +232,7 @@ We welcome contributions! Please follow these steps:
 
 2. **Clone your fork** locally:
    ```bash
-   git clone https://github.com/YOUR_FORK_USERNAME/akita-meshtastic-meshcore-bridge.git
+   git clone https://github.com/YOUR_FORK_USERNAME/Akita-Meshtastic-Meshcore-Bridge.git
    ```
 
 3. **Create a new branch** for your feature or bug fix:

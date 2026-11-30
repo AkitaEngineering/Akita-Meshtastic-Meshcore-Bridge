@@ -1,6 +1,6 @@
 # Usage Guide
 
-**Last Updated: August 17, 2026**
+**Last Updated: November 30, 2026**
 
 This guide explains how to run and interact with the Akita Meshtastic Meshcore Bridge (AMMB).
 
@@ -102,6 +102,12 @@ Keyboard shortcuts inside the dashboard:
 * `P`: Pause or resume the log tail
 * `C`: Clear the in-app log buffer
 * `Q`: Quit the command center
+
+![Command center for a serial MeshCore companion radio](images/command-center.png)
+
+![Command center for MeshCore observer MQTT](images/command-center-mqtt.png)
+
+These pictures are the real Textual UI with sample bridge state. Use a tall terminal so the log tail and configuration panel stay on screen with the overview, health, and traffic panels.
 
 If the command center hits an unhandled startup or runtime exception, the launcher prints an error and writes a crash report to `ammb_tui_crash.log` in the project root.
 

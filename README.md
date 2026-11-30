@@ -1,5 +1,7 @@
 # Akita Meshtastic Meshcore Bridge (AMMB)
 
+**Current release: [2.3.0](https://github.com/AkitaEngineering/Akita-Meshtastic-Meshcore-Bridge/releases/tag/v2.3.0)**
+
 **AMMB** is a flexible and robust software bridge designed by **Akita Engineering** to facilitate seamless, bidirectional communication between Meshtastic LoRa mesh networks and external systems via Serial or MQTT.
 
 This bridge enables interoperability, allowing messages, sensor data (with appropriate translation), and potentially other information to flow between Meshtastic and devices connected via Serial (like MeshCore) or platforms integrated with MQTT.
@@ -24,6 +26,7 @@ This bridge enables interoperability, allowing messages, sensor data (with appro
 - **Message Validation:** Automatic validation and sanitization of all messages
 - **Rate Limiting:** Configurable per-window rate limiting to prevent message flooding
 - **MQTT TLS/SSL Support:** Secure MQTT connections with TLS/SSL encryption
+- **MeshCore Observer MQTT:** Accepts LetsMesh PACKET JSON from observer firmware and can publish Meshtastic text as hashed GRP_TXT packets
 - **Comprehensive Logging:** Detailed logging with configurable log levels
 - **Message Persistence:** Optional message logging to file for analysis and debugging  
 
@@ -32,8 +35,8 @@ This bridge enables interoperability, allowing messages, sensor data (with appro
 ## Installation & Usage
 
 ### Clone the Repository
-    git clone https://github.com/AkitaEngineering/akita-meshtastic-meshcore-bridge.git
-    cd akita-meshtastic-meshcore-bridge
+    git clone https://github.com/AkitaEngineering/Akita-Meshtastic-Meshcore-Bridge.git
+    cd Akita-Meshtastic-Meshcore-Bridge
 
 ### Set up Environment
     python -m venv venv
@@ -90,6 +93,12 @@ The command center uses the same `config.ini` as the synchronous bridge and adds
   - keyboard shortcuts: `S` start/stop, `R` restart, `M` reset metrics, `P` pause logs, `C` clear logs, `Q` quit
   - crash reports written to `ammb_tui_crash.log` if the dashboard hits an unhandled startup/runtime exception
 
+![Command center for a serial MeshCore companion radio](docs/images/command-center.png)
+
+![Command center for MeshCore observer MQTT](docs/images/command-center-mqtt.png)
+
+These pictures are the real Textual command center with sample bridge state, so the layout is visible without a radio attached. A tall terminal shows the log tail and the full configuration panel.
+
 Use `run_bridge.py` under a process manager for unattended production. Use the command center when an operator is present. `run_bridge_async.py` runs the same bidirectional bridge and can host FastAPI in-process so `/api/*` sees live metrics.
 
 Both `run_bridge.py` and `run_bridge_async.py` accept `--config` and honor `AMMB_CONFIG`.
@@ -109,6 +118,16 @@ Example:
   curl http://localhost:8080/api/metrics
 
 ---
+
+## Documentation
+
+- [Usage](docs/usage.md)
+- [Configuration](docs/configuration.md)
+- [Architecture](docs/architecture.md)
+- [REST API](docs/api.md)
+- [Development](docs/development.md)
+- [Deployment](DEPLOYMENT.md)
+- [Changelog](CHANGELOG.md)
 
 ## Maintainer / Contact
 This project is maintained by **Akita Engineering**.  
