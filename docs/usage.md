@@ -1,6 +1,6 @@
 # Usage Guide
 
-**Last Updated: November 30, 2026**
+**Last Updated: December 6, 2026**
 
 This guide explains how to run and interact with the Akita Meshtastic Meshcore Bridge (AMMB).
 
@@ -66,16 +66,16 @@ The command center accepts `--config /path/to/config.ini`. If `--config` is not 
 Upon successful startup, you should see log messages similar to this in your console:
 
 ```
-2025-12-31 10:00:00 - MainThread - INFO - config_handler - Configuration loaded successfully from config.ini
-2025-12-31 10:00:00 - MainThread - INFO - utils - Logging level set to INFO
-2025-12-31 10:00:00 - MainThread - INFO - bridge - Initializing network handlers...
-2025-12-31 10:00:00 - MainThread - INFO - meshtastic_handler - Attempting connection to Meshtastic on /dev/ttyUSB0...
-2025-12-31 10:00:01 - MainThread - INFO - meshtastic_handler - Connected to Meshtastic device. Node ID: !deadbeef
-2025-12-31 10:00:01 - MainThread - INFO - meshtastic_handler - Meshtastic receive callback registered.
-2025-12-31 10:00:01 - MainThread - INFO - meshcore_handler - Attempting connection to Serial device on /dev/ttyS0 at 9600 baud...
-2025-12-31 10:00:01 - MainThread - INFO - meshcore_handler - Connected to Serial device on /dev/ttyS0
-2025-12-31 10:00:01 - MainThread - INFO - bridge - Starting handler background tasks/threads...
-2025-12-31 10:00:01 - MainThread - INFO - bridge - Bridge background tasks started. Running... (Press Ctrl+C to stop)
+2026-12-06 10:00:00 - MainThread - INFO - config_handler - Configuration loaded successfully from config.ini
+2026-12-06 10:00:00 - MainThread - INFO - utils - Logging level set to INFO
+2026-12-06 10:00:00 - MainThread - INFO - bridge - Initializing network handlers...
+2026-12-06 10:00:00 - MainThread - INFO - meshtastic_handler - Attempting connection to Meshtastic on /dev/ttyUSB0...
+2026-12-06 10:00:01 - MainThread - INFO - meshtastic_handler - Connected to Meshtastic device. Node ID: !deadbeef
+2026-12-06 10:00:01 - MainThread - INFO - meshtastic_handler - Meshtastic receive callback registered.
+2026-12-06 10:00:01 - MainThread - INFO - meshcore_handler - Attempting connection to Serial device on /dev/ttyS0 at 9600 baud...
+2026-12-06 10:00:01 - MainThread - INFO - meshcore_handler - Connected to Serial device on /dev/ttyS0
+2026-12-06 10:00:01 - MainThread - INFO - bridge - Starting handler background tasks/threads...
+2026-12-06 10:00:01 - MainThread - INFO - bridge - Bridge background tasks started. Running... (Press Ctrl+C to stop)
 ```
 
 Notes:
@@ -294,7 +294,8 @@ Example observer packet (inbound from firmware):
 * **Solution:**
   * Verify the port name using `meshtastic --port list` or OS tools
   * Ensure the device is plugged in and drivers are installed
-  * Check permissions (Linux users might need to be in the `dialout` group: `sudo usermod -a -G dialout $USER`)
+  * Check permissions. Linux, including Raspberry Pi OS, uses the `dialout` group (`sudo usermod -a -G dialout $USER`). FreeBSD and OpenBSD use the `dialer` group and callout devices such as `/dev/cuaU0`
+  * On a Raspberry Pi, USB radios are `/dev/ttyACM*` or `/dev/ttyUSB*`. The GPIO header is `/dev/serial0` on Pi 3 and Pi 4, and `/dev/ttyAMA0` on Pi 5. See [DEPLOYMENT.md](../DEPLOYMENT.md) for the `config.txt` lines
 
 **Error: `Error connecting to Serial device: [Errno 2] No such file or directory: '/dev/ttyS0'`**
 
@@ -307,7 +308,7 @@ Example observer packet (inbound from firmware):
 **Error: `serial.SerialException: Could not configure port: (5, 'Input/output error')`**
 
 * **Cause:** The user running the script doesn't have permission to access the serial port.
-* **Solution (Linux):** Add your user to the `dialout` group: `sudo usermod -a -G dialout $USER`. You may need to log out and log back in for the change to take effect.
+* **Solution:** Add your user to the serial group and start a new login. Linux: `sudo usermod -a -G dialout $USER`. FreeBSD: add the user to `dialer` and allow that group to open `cuaU*` and `cuau*` in `devfs.rules`. OpenBSD: add the user to `dialer`.
 
 ### Message Issues
 

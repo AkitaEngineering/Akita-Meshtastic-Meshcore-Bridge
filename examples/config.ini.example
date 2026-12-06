@@ -7,9 +7,11 @@
 
 # Serial port for the Meshtastic device.
 # Find the correct port for your system (e.g., check Device Manager on Windows,
-# or run 'meshtastic --port list' or check /dev/tty* on Linux).
-# Example Linux: /dev/ttyUSB0
+# or run 'meshtastic --port list').
+# Example Linux: /dev/ttyUSB0 or /dev/ttyACM0
 # Example Windows: COM3
+# Example FreeBSD/OpenBSD USB serial callout: /dev/cuaU0
+# Example FreeBSD on-board UART callout: /dev/cuau0
 MESHTASTIC_SERIAL_PORT = /dev/ttyUSB0
 
 
@@ -26,8 +28,12 @@ EXTERNAL_TRANSPORT = serial
 # These settings are USED ONLY if EXTERNAL_TRANSPORT = serial
 
 # Serial port for the external device (e.g., MeshCore).
-# Example Linux: /dev/ttyS0, /dev/ttyAMA0
+# Example Linux: /dev/ttyS0
+# Example Raspberry Pi 3 or 4 GPIO header: /dev/serial0
+# Example Raspberry Pi 5 GPIO header: /dev/ttyAMA0
 # Example Windows: COM4, COM5
+# Example FreeBSD/OpenBSD USB serial callout: /dev/cuaU1
+# Example FreeBSD on-board UART callout: /dev/cuau1
 SERIAL_PORT = /dev/ttyS0
 
 # Baud rate for the serial connection. MUST match the device's setting.

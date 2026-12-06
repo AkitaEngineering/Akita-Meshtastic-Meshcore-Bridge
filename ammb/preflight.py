@@ -337,16 +337,38 @@ def _serial_diagnostics(config: BridgeConfig) -> list[Diagnostic]:
         ("Meshtastic serial port", config.meshtastic_port),
         ("External serial port", config.serial_port),
     ]
+    pi_model = _raspberry_pi_model()
     for label, port in ports:
         if not port:
             continue
-        if _should_check_local_device_path(port) and not Path(port).exists():
+        if not _should_check_local_device_path(port):
+            continue
+        if not Path(port).exists():
             diagnostics.append(
                 Diagnostic(
                     "warning",
                     label,
                     f"{port} does not exist on this machine right now.",
-                    "Connect the device, update the port, or start after udev creates it.",
+                    _pi_missing_port_action(port, pi_model)
+                    or _missing_serial_node_action(),
+                )
+            )
+            continue
+        diagnostics.extend(
+            _pi_existing_port_warnings(
+                port,
+                label,
+                _resolved_device_name(port),
+                pi_model,
+            )
+        )
+        if not os.access(port, os.R_OK | os.W_OK):
+            diagnostics.append(
+                Diagnostic(
+                    "warning",
+                    f"{label} permissions",
+                    f"{port} is not readable and writable by this user.",
+                    _serial_permission_action(),
                 )
             )
 
@@ -440,6 +462,156 @@ def _should_check_local_device_path(port: str) -> bool:
     if platform.system().lower().startswith("win"):
         return False
     return port.startswith("/dev/")
+
+
+def _raspberry_pi_model() -> str | None:
+    """Return the device-tree model when this host is a Raspberry Pi."""
+    try:
+        raw = Path("/proc/device-tree/model").read_bytes()
+    except OSError:
+        return None
+    text = raw.split(b"\x00", 1)[0].decode("utf-8", errors="replace").strip()
+    if not text.startswith("Raspberry Pi"):
+        return None
+    return text
+
+
+def _pi_family(model: str) -> str | None:
+    """Map a device-tree model to Pi 3, 4, or 5, including 400 and 500."""
+    if "Pi 5" in model:
+        return "5"
+    if "Pi 4" in model:
+        return "4"
+    if "Pi 3" in model:
+        return "3"
+    return None
+
+
+def _is_pi_uart_path(port: str) -> bool:
+    return Path(port).name in {
+        "serial0",
+        "serial1",
+        "ttyS0",
+        "ttyAMA0",
+        "ttyAMA10",
+    }
+
+
+def _resolved_device_name(port: str) -> str:
+    try:
+        return Path(os.path.realpath(port)).name
+    except OSError:
+        return Path(port).name
+
+
+def _pi_missing_port_action(port: str, model: str | None) -> str | None:
+    """Explain a missing GPIO UART on Pi 3, 4, or 5."""
+    if model is None or not _is_pi_uart_path(port):
+        return None
+    family = _pi_family(model)
+    name = Path(port).name
+    if family == "5":
+        if name in {"serial0", "ttyAMA10"}:
+            return (
+                "On a Raspberry Pi 5, /dev/serial0 and /dev/ttyAMA10 are the "
+                "debug connector. Add dtparam=uart0=on to "
+                "/boot/firmware/config.txt and use /dev/ttyAMA0 for GPIO 14 "
+                "and 15. Keep the login console off that UART."
+            )
+        return (
+            "On a Raspberry Pi 5, add dtparam=uart0=on to "
+            "/boot/firmware/config.txt and reboot. GPIO 14 and 15 then "
+            "appear as /dev/ttyAMA0. Leave the serial console on the debug "
+            "connector, and do not set enable_uart=1 for this radio."
+        )
+    if family in {"3", "4"}:
+        return (
+            "On a Raspberry Pi "
+            + family
+            + ", set enable_uart=1 in /boot/firmware/config.txt "
+            "(or /boot/config.txt before Bookworm) and remove "
+            "console=serial0,115200 from cmdline.txt. The GPIO header is "
+            "/dev/serial0. Add dtoverlay=disable-bt so that header uses "
+            "the PL011 UART instead of the mini UART."
+        )
+    return None
+
+
+def _pi_existing_port_warnings(
+    port: str,
+    label: str,
+    resolved_name: str,
+    model: str | None,
+) -> list[Diagnostic]:
+    """Warn when a configured node is the wrong UART for this Pi."""
+    if model is None:
+        return []
+    family = _pi_family(model)
+    name = Path(port).name
+    if family == "5" and (
+        name in {"serial0", "ttyAMA10"} or resolved_name == "ttyAMA10"
+    ):
+        return [
+            Diagnostic(
+                "warning",
+                "Raspberry Pi 5 debug UART",
+                f"{label} {port} is the Pi 5 debug connector "
+                f"({resolved_name}).",
+                "Use /dev/ttyAMA0 for GPIO 14 and 15 after "
+                "dtparam=uart0=on. Keep the login console off the GPIO UART.",
+            )
+        ]
+    if family in {"3", "4"} and resolved_name.startswith("ttyS"):
+        return [
+            Diagnostic(
+                "warning",
+                "Raspberry Pi mini UART",
+                f"{label} {port} points at {resolved_name}, the mini UART.",
+                "Its baud follows the core clock. Add dtoverlay=disable-bt "
+                "so the GPIO header uses the PL011 UART, and keep the "
+                "serial login shell disabled.",
+            )
+        ]
+    return []
+
+
+def _missing_serial_node_action() -> str:
+    """Tell the operator how this OS names a missing serial device."""
+    system = platform.system().lower()
+    if system == "freebsd":
+        return (
+            "Connect the radio and use the callout device. USB serial "
+            "nodes are /dev/cuaU*. UART nodes are /dev/cuau*. devfs "
+            "creates the node when the device attaches."
+        )
+    if system == "openbsd":
+        return (
+            "Connect the radio and use the callout device /dev/cuaU*. "
+            "The node appears when ucom attaches."
+        )
+    return (
+        "Connect the device, update the port, or start after udev "
+        "creates it."
+    )
+
+
+def _serial_permission_action() -> str:
+    """Tell the operator which group can open the serial device."""
+    system = platform.system().lower()
+    if system == "freebsd":
+        return (
+            "Add the user to dialer and grant that group access to "
+            "cuaU* and cuau* in devfs.rules."
+        )
+    if system == "openbsd":
+        return (
+            "Add the user to the dialer group so it can open /dev/cuaU* "
+            "callout devices."
+        )
+    return (
+        "Add the user to the dialout group "
+        "(usermod -a -G dialout), then start a new login."
+    )
 
 
 def _api_value(config: BridgeConfig) -> str:

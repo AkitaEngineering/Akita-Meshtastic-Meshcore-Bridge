@@ -1,0 +1,41 @@
+#!/bin/sh
+# FreeBSD rc.d script for the Akita Meshtastic Meshcore Bridge.
+#
+# Install this file as /usr/local/etc/rc.d/ammb and enable it with:
+#   sysrc ammb_enable=YES
+#   service ammb start
+#
+# Override paths in /etc/rc.conf, for example:
+#   ammb_chdir="/usr/local/ammb"
+#   ammb_config="/usr/local/etc/ammb/config.ini"
+#   ammb_python="/usr/local/ammb/.venv/bin/python"
+#   ammb_logfile="/var/log/ammb.log"
+
+# PROVIDE: ammb
+# REQUIRE: DAEMON NETWORKING
+# KEYWORD: shutdown
+
+. /etc/rc.subr
+
+name="ammb"
+rcvar="ammb_enable"
+desc="Akita Meshtastic Meshcore Bridge"
+
+load_rc_config "$name"
+
+: "${ammb_enable:=NO}"
+: "${ammb_user:=ammb}"
+: "${ammb_chdir:=/usr/local/ammb}"
+: "${ammb_config:=/usr/local/etc/ammb/config.ini}"
+: "${ammb_python:=${ammb_chdir}/.venv/bin/python}"
+: "${ammb_logfile:=/var/log/ammb.log}"
+
+pidfile="/var/run/${name}.pid"
+command="/usr/sbin/daemon"
+# -P records the supervisor pid. Combined with -r, `service ammb stop`
+# signals daemon(8), which forwards SIGTERM to the bridge and does not
+# restart it. -H reopens the log after newsyslog sends SIGHUP.
+command_args="-r -H -P ${pidfile} -u ${ammb_user} -o ${ammb_logfile} \
+${ammb_python} ${ammb_chdir}/run_bridge.py --config ${ammb_config}"
+
+run_rc_command "$1"

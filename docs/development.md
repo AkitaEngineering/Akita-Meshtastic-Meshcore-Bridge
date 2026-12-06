@@ -1,13 +1,15 @@
 # Development Guide
 
-**Last Updated: November 30, 2026**
+**Last Updated: December 6, 2026**
 
 This guide provides instructions for setting up a development environment, running tests, and contributing to the Akita Meshtastic Meshcore Bridge (AMMB) project.
 
 ## Setting Up Development Environment
 
 Use Python 3.10 or newer for development and test runs. Runtime support is
-Python 3.10+; CI runs 3.10, 3.11, and 3.12. The dev toolchain requires
+Python 3.10+ on Linux, Windows, FreeBSD, and OpenBSD, including Raspberry
+Pi 3, Pi 4, and Pi 5. CI runs 3.10, 3.11,
+and 3.12 on Linux. The dev toolchain requires
 `pytest` 9.0.3+ to address CVE-2025-71176.
 
 1. **Clone the repository:**
@@ -61,8 +63,11 @@ Akita-Meshtastic-Meshcore-Bridge/
 ├── tests/                        # pytest suite, one module per area
 ├── docs/                         # Operator and API documentation
 │   └── images/                   # Command center screenshots
-├── examples/                     # Example configs and the serial simulator
-├── packaging/ammb.service        # systemd unit
+├── examples/                     # Example configs, including Raspberry Pi, and the serial simulator
+├── packaging/
+│   ├── ammb.service              # Linux systemd unit
+│   ├── freebsd/ammb              # FreeBSD rc.d script
+│   └── openbsd/ammb              # OpenBSD rc.d script
 ├── run_bridge.py                 # Headless production entry point
 ├── run_bridge_async.py           # Same bridge, optional in-process FastAPI
 ├── run_bridge_tui.py             # Full-screen terminal command center

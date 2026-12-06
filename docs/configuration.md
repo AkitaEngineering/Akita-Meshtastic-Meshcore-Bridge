@@ -1,6 +1,6 @@
 # Configuration Guide
 
-**Last Updated: November 30, 2026**
+**Last Updated: December 6, 2026**
 
 The Akita Meshtastic Meshcore Bridge (AMMB) uses a configuration file named `config.ini` located in the project's root directory. Copy `examples/config.ini.example` to `config.ini` and modify it according to your setup.
 
@@ -14,6 +14,7 @@ All settings are placed under the `[DEFAULT]` section.
     * **Description:** The serial port where your Meshtastic device is connected.
     * **Example Linux:** `/dev/ttyUSB0`, `/dev/ttyACM0`
     * **Example Windows:** `COM3`, `COM4`
+    * **Example FreeBSD and OpenBSD:** `/dev/cuaU0` for the first USB serial device. FreeBSD on-board UARTs use `/dev/cuau0`. Use the callout node (`cua`), which does not wait for carrier.
     * **Finding the port:**
         * Use the command `meshtastic --port list`.
         * Check your operating system's device manager or `/dev` directory.
@@ -36,8 +37,11 @@ These settings are only used when `EXTERNAL_TRANSPORT = serial`.
 
 * **`SERIAL_PORT`**
     * **Description:** The serial port where your external device (e.g., MeshCore) is connected.
-    * **Example Linux:** `/dev/ttyS0`, `/dev/ttyAMA0` (Raspberry Pi)
+    * **Example Linux:** `/dev/ttyS0`
+    * **Example Raspberry Pi 3 and Pi 4:** `/dev/serial0` for the 40-pin GPIO header. `/dev/ttyAMA0` is often the Bluetooth UART until `dtoverlay=disable-bt` is set.
+    * **Example Raspberry Pi 5:** `/dev/ttyAMA0` for the 40-pin GPIO header after `dtparam=uart0=on`. `/dev/serial0` is the debug connector on this model.
     * **Example Windows:** `COM1`, `COM5`
+    * **Example FreeBSD and OpenBSD:** `/dev/cuaU0`. FreeBSD on-board UARTs use `/dev/cuau0`.
     * **Required:** Yes (when using serial transport)
     * **Default:** `/dev/ttyS0`
 
@@ -356,7 +360,7 @@ For different environments (development, production), you can:
 - **TLS Certificates**: Use proper certificate paths and avoid insecure mode in production. Certificate and key files (`*.pem`, `*.key`, `*.crt`) are gitignored.
 - **API Access**: Restrict API host to localhost (127.0.0.1), set `API_TOKEN`, and use a reverse proxy if remote access is required
 - **Message logs**: `MESSAGE_LOG_FILE` JSONL output and `ammb_tui_crash.log` are gitignored so payloads are not uploaded.
-- **Serial Ports**: Ensure proper permissions are set on serial devices
+- **Serial Ports**: The service user needs access to the device node. On Linux that is the `dialout` group. On FreeBSD and OpenBSD it is the `dialer` group, and the port should be a callout device (`/dev/cuaU*` or, on FreeBSD UARTs, `/dev/cuau*`).
 
 ## Troubleshooting Configuration
 

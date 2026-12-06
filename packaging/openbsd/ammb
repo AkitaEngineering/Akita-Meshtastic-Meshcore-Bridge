@@ -1,0 +1,24 @@
+#!/bin/ksh
+# OpenBSD rc.d script for the Akita Meshtastic Meshcore Bridge.
+#
+# Install this file as /etc/rc.d/ammb (mode 0555) and enable it with:
+#   rcctl enable ammb
+#   rcctl start ammb
+#
+# Override paths in /etc/rc.conf.local, for example:
+#   ammb_flags="/usr/local/ammb/run_bridge.py --config /etc/ammb/config.ini"
+#   ammb_user="ammb"
+
+daemon="/usr/local/ammb/.venv/bin/python"
+daemon_flags="/usr/local/ammb/run_bridge.py --config /etc/ammb/config.ini"
+daemon_user="ammb"
+daemon_execdir="/usr/local/ammb"
+daemon_logger="daemon.info"
+daemon_timeout="30"
+
+. /etc/rc.d/rc.subr
+
+rc_bg=YES
+rc_reload=NO
+
+rc_cmd $1

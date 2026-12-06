@@ -1,23 +1,29 @@
 # Changelog - Major Enhancements
 
-**Last Updated: November 30, 2026**
+**Last Updated: December 6, 2026**
 
 ## Unreleased
 
+### December 6, 2026
+- Added FreeBSD and OpenBSD service scripts, serial device names, and preflight hints. The callout devices are `/dev/cuaU*` on both, plus `/dev/cuau*` for FreeBSD UARTs. The serial group is `dialer`.
+- Added Raspberry Pi 3, Pi 4, and Pi 5 serial guidance. Pi 3 and Pi 4 use `/dev/serial0` on the GPIO header. Pi 5 uses `/dev/ttyAMA0` there; `/dev/serial0` stays on the debug connector. Preflight warns when the configured node is the mini UART or the Pi 5 debug UART.
+
+### November 30, 2026
+These commits are on `main` after tag `v2.3.0`.
 - Updated the README and operator docs for 2.3.0, including command center screenshots.
 - Kept the command center start, stop, restart, and reset buttons inside the control panel.
 - Wrapped the control-panel shortcut hint on binding boundaries.
 
 ## Version 2.3.0 - Observer MQTT and release hardening (November 30, 2026)
 
-Package, API `/api/info`, and `ammb.__version__` report `2.3.0`.
+Released November 30, 2026. Package, API `/api/info`, and `ammb.__version__` report `2.3.0`.
 
-### MeshCore observer MQTT
+### MeshCore observer MQTT (September 13, 2026)
 - **Accept observer PACKET JSON on MQTT.** MeshCore observer firmware publishes LetsMesh-style frames (`type=PACKET`, `raw` hex, `packet_type`) on `meshcore/{IATA}/{device}/packets`. Those frames no longer fail validation with `Missing 'payload' or 'payload_json'`. Decryptable group text (`packet_type` 5) is forwarded to Meshtastic. Status, neighbors, adverts, and encrypted direct messages are ignored.
 - **Optional observer outbound format.** `MQTT_PAYLOAD_FORMAT = observer` publishes Meshtastic text as hashed MeshCore flood GRP_TXT packets so MQTT clients that speak the observer schema can consume bridged traffic.
 - **Channel keys.** Default Public channel key is included. Extra secrets and `#hashtag` rooms are configured with `MESHCORE_CHANNEL_KEY` / `MESHCORE_CHANNEL_KEYS`.
 
-### Reliability fixes
+### Reliability fixes (September 9 and November 30, 2026)
 - Keep a quiet but connected link healthy. Workers refresh a heartbeat while the radio or broker is up, so `/api/health` no longer flips to degraded after a minute without traffic. A Meshtastic port that is left blank is not registered as a component.
 - Rebind the REST API after a restart. `SO_REUSEADDR` is applied before the listening socket binds, so a command-center restart or a fast process restart can take the same port while old clients are in `TIME_WAIT`.
 - Preserve Meshtastic node IDs whose high bit is set. Those values stay eight hex digits, so loopback detection and forwarded names still match.
@@ -32,21 +38,9 @@ Package, API `/api/info`, and `ammb.__version__` report `2.3.0`.
 - Preserve private permissions after message-log rotation and finish queue accounting when draining logs.
 - Handle non-ASCII API tokens and invalid UTF-8 control requests without server errors; declare the HTTP test-client dependency.
 
-### Maintenance
-- **Hardened** `.gitignore` so live `config.ini`, `.env` files, TLS keys, message logs, crash dumps, editor workspaces, and personal local directories cannot be committed. Example configs under `examples/` remain tracked.
-- **Added** `.flake8` configuration to exclude `.venv` from linting to avoid third-party noise in CI and local runs.
-- **Documented** project linting policy (120-character flake8 line length, prefer wrapping and parameterized logging, and do not edit third-party site-packages).
-- **Fixed** project E501 and other flake8 issues in `ammb/` and `examples/`; tests and `mypy` were run and verified clean.
-- **Added** support for python -m build
-- **Added** configuration settings for bridging specific channels
-- **Fixed** companion radio decoding to be more robust
-- **Added** `channel_index` key to `external_message` dict
-- **Added** Meshtastic ID to messages bridged to MeshCore
-- **Added** contact packet types to protocol handler
-- **Added** structured decoding for companion contact records, self info, device info, and new adverts.
-- **Improved** companion event visibility in sync logs and the command center log tail.
-- **Updated** the terminal command center configuration panel to show companion-only settings only when `companion_radio` is active, including `COMPANION_DEBUG`.
-- **Updated** configuration, usage, README, and architecture documentation for the companion metadata flow.
+### Maintenance shipped in this tag
+- **August 25, 2026:** Hardened `.gitignore` so live `config.ini`, `.env` files, TLS keys, message logs, crash dumps, editor workspaces, and personal local directories cannot be committed. Example configs under `examples/` remain tracked.
+- **August 23, 2026:** Hardened production packaging, the systemd unit, CI, and the API entry points.
 
 ## Version 2.2.0 - Production Hardening (August 17, 2026)
 
@@ -65,6 +59,23 @@ Package, API `/api/info`, and `ammb.__version__` report `2.3.0`.
 - Added `packaging/ammb.service` for systemd deployments.
 - `run_bridge.py` and `run_bridge_async.py` accept `--config` and `AMMB_CONFIG`.
 - Removed scratch `tmp_*` files from the repository.
+
+## Version 2.1.1 - Companion metadata (May 19, 2026)
+
+The package version became `2.1.1` on May 19, 2026. Later commits stayed on that version until 2.2.0.
+
+- **May 15, 2026:** Added `channel_index` to external messages, prepended Meshtastic sender IDs on text bridged to MeshCore, and taught the companion decoder to accept contact packets without triggering protocol auto-switch.
+- **May 19, 2026:** Structured companion contact, self-info, device-info, and advert records show up in the sync log and the command center. The configuration panel shows companion settings, including `COMPANION_DEBUG`, only when `companion_radio` is active. Configuration, usage, README, and architecture docs were updated for that flow.
+- **May 24, 2026:** Bridged messages use Meshtastic long names when the node provides one.
+- **June 12, 2026:** Added the operator preflight check used by `--check`.
+
+## Version 2.1.0 - Channel bridging (May 6, 2026)
+
+Merged May 6, 2026. The notes below are the changes that release collected.
+
+- **January 22, 2026:** Added `.flake8` with a 120-character line length and a `.venv` exclude, and documented the lint policy. Prefer wrapping near 79 characters when that stays readable.
+- **April 17, 2026:** Added `python -m build` support.
+- **April 21, 2026:** Added configuration for bridging a specific channel pair, and made companion decoding ignore common log and advert frames instead of auto-switching protocol.
 
 ## Version 2.0.0 - Comprehensive Code Review and Enhancements (December 31, 2025)
 
@@ -209,6 +220,8 @@ Package, API `/api/info`, and `ammb.__version__` report `2.3.0`.
 
 ## Migration Notes
 
+These notes shipped with version 2.0.0 on December 31, 2025.
+
 ### For Existing Users
 1. **No breaking changes** - existing configurations work as-is
 2. **Optional features** - new features must be explicitly enabled
@@ -224,6 +237,8 @@ Package, API `/api/info`, and `ammb.__version__` report `2.3.0`.
 ---
 
 ## Technical Details
+
+These details shipped with version 2.0.0 on December 31, 2025.
 
 ### Architecture Improvements
 - Modular design with clear separation of concerns

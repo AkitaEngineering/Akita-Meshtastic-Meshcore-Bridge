@@ -5,5 +5,6 @@ recursive-include docs *.png
 include examples/config.ini.example
 include examples/config.local.mqtt.ini
 include examples/config.local.serial.ini
+include examples/config.raspberry-pi.ini
 include examples/meshcore_simulator.py
-recursive-include packaging *.service
+recursive-include packaging *

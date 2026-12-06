@@ -1,6 +1,8 @@
 # Akita Meshtastic Meshcore Bridge Deployment Guide
 
-Current release: [2.3.0](https://github.com/AkitaEngineering/Akita-Meshtastic-Meshcore-Bridge/releases/tag/v2.3.0).
+**Last Updated: December 6, 2026**
+
+Current release: [2.3.0](https://github.com/AkitaEngineering/Akita-Meshtastic-Meshcore-Bridge/releases/tag/v2.3.0). Platform notes below for FreeBSD, OpenBSD, and Raspberry Pi are newer than that tag.
 
 Operator guides: [Usage](docs/usage.md), [Configuration](docs/configuration.md), [REST API](docs/api.md).
 
@@ -8,7 +10,7 @@ Operator guides: [Usage](docs/usage.md), [Configuration](docs/configuration.md),
 - Python 3.10+ (recommended: 3.11 or 3.12)
 - All hardware connected and serial ports identified
 - MQTT broker (if using MQTT transport)
-- A dedicated OS user that can access the serial devices (usually `dialout`)
+- A dedicated OS user that can access the serial devices. Linux uses the `dialout` group. FreeBSD and OpenBSD use the `dialer` group.
 
 ## Installation
 1. Clone the repository:
@@ -21,7 +23,7 @@ Operator guides: [Usage](docs/usage.md), [Configuration](docs/configuration.md),
    python -m venv .venv
    # Windows:
    .venv\Scripts\activate
-   # Linux/macOS:
+   # Linux, macOS, FreeBSD, and OpenBSD:
    source .venv/bin/activate
    ```
 3. Install dependencies:
@@ -30,7 +32,8 @@ Operator guides: [Usage](docs/usage.md), [Configuration](docs/configuration.md),
    ```
 
 ## Configuration
-- Copy `examples/config.ini.example` to `/etc/ammb/config.ini` (or `config.ini` in the working directory).
+- Copy `examples/config.ini.example` to the config path for the service, or to `config.ini` in the working directory.
+  Linux systemd and OpenBSD rc.d use `/etc/ammb/config.ini`. FreeBSD rc.d uses `/usr/local/etc/ammb/config.ini`.
 - Set the correct serial port, baud rate, MQTT, and API settings.
 - Ensure `SERIAL_PROTOCOL` matches your device (`companion_radio` for MeshCore USB).
 - For production MQTT, enable TLS (`MQTT_TLS_ENABLED = True`) and set credentials.
@@ -72,9 +75,98 @@ sudo systemctl status ammb.service
 ```
 
 The unit restarts on failure. Watch logs with `journalctl -u ammb.service -f`.
-The production entry points handle systemd's `SIGTERM` and flush message logs
+The production entry points handle `SIGTERM` and flush message logs
 before exiting. Fatal preflight findings prevent startup and are reported in the
 journal; run the explicit `--check` command for the full diagnostic report.
+
+## Raspberry Pi 3, Pi 4, and Pi 5
+
+Use 64-bit Raspberry Pi OS and the same systemd unit as other Linux hosts. Install Python from apt, clone the repository to `/opt/ammb`, and add the `ammb` user to `dialout`. `examples/config.raspberry-pi.ini` is a USB starting point. Run `python run_bridge.py` for an unattended Pi. The command center works when a terminal is attached.
+
+USB radios show up as `/dev/ttyACM*` or `/dev/ttyUSB*` on all three boards. List them with `ls -l /dev/ttyACM* /dev/ttyUSB*`.
+
+A radio wired to the 40-pin header uses physical pin 8 (GPIO 14, transmit), pin 10 (GPIO 15, receive), and a ground pin. Cross transmit and receive with the radio. The header is 3.3V logic.
+
+The boot files are `/boot/firmware/config.txt` and `/boot/firmware/cmdline.txt` on Bookworm. On Bullseye and earlier they are `/boot/config.txt` and `/boot/cmdline.txt`. One card can carry all three models:
+
+```
+[pi3]
+enable_uart=1
+dtoverlay=disable-bt
+[pi4]
+enable_uart=1
+dtoverlay=disable-bt
+[pi5]
+dtparam=uart0=on
+[all]
+```
+
+On Pi 3 and Pi 4, remove `console=serial0,115200` from `cmdline.txt` so a login shell does not own the header. Reboot, then use `/dev/serial0`. `dtoverlay=disable-bt` puts the PL011 UART on that header. Without it, `/dev/serial0` is the mini UART and its baud follows the core clock. Preflight warns when the configured node resolves to `ttyS*`.
+
+On Pi 5, GPIO 14 and 15 appear as `/dev/ttyAMA0` after `dtparam=uart0=on`. `/dev/serial0` and `/dev/ttyAMA10` stay on the separate debug connector. Do not set `enable_uart=1` for the radio: on current firmware that can move the console onto the GPIO pins. Leave the debug console where it is, and do not start a getty on `/dev/ttyAMA0`.
+
+`python run_bridge_tui.py --check` reports a missing GPIO node with the matching enable line, and it warns when a Pi 5 config still points at the debug connector.
+
+## FreeBSD
+
+The rc.d script is `packaging/freebsd/ammb`. It uses `daemon(8)` with restart supervision and writes the bridge log to `/var/log/ammb.log`. `service ammb stop` signals the supervisor, which forwards `SIGTERM` to the bridge.
+
+1. Install Python 3.10 or newer from packages (`pkg install python3`) and clone the repository to `/usr/local/ammb`.
+2. Create the virtualenv there and install `requirements.txt`.
+3. Copy the config to `/usr/local/etc/ammb/config.ini`. Use `/dev/cuaU0` for the first USB serial device, or `/dev/cuau0` for the first on-board UART. These are callout devices.
+4. Create the service user and let `dialer` open the serial nodes:
+
+```sh
+pw useradd ammb -d /usr/local/ammb -s /usr/sbin/nologin -c "AMMB bridge"
+pw groupmod dialer -m ammb
+```
+
+```
+# /etc/devfs.rules
+[localrules=10]
+add path 'cuaU*' mode 0660 group dialer
+add path 'cuau*' mode 0660 group dialer
+```
+
+```
+# /etc/rc.conf
+devfs_system_ruleset="localrules"
+```
+
+Then `service devfs restart`.
+
+5. Install and enable the service:
+
+```sh
+install -m 0555 packaging/freebsd/ammb /usr/local/etc/rc.d/ammb
+sysrc ammb_enable=YES
+service ammb start
+```
+
+Follow the log with `tail -f /var/log/ammb.log`. Paths with spaces are not supported in the rc variables. Set `MESSAGE_LOG_FILE` to an absolute path. The script was written for the `daemon(8)` in FreeBSD 13.2 and later, which provides `-o` and `-H`.
+
+## OpenBSD
+
+The rc.d script is `packaging/openbsd/ammb`. It starts the same `run_bridge.py` in the background and sends logs to syslog at `daemon.info`. `rcctl stop ammb` sends `SIGTERM`.
+
+1. Install Python 3.10 or newer (`pkg_add python3`). If `python3 -m venv` has no pip, install `py3-pip` as well. Clone the repository to `/usr/local/ammb`, create the virtualenv, and install `requirements.txt`.
+2. Copy the config to `/etc/ammb/config.ini`. USB serial callout devices are `/dev/cuaU0`, `/dev/cuaU1`, and so on, once `ucom(4)` attaches.
+3. Create the service user in the `dialer` group:
+
+```sh
+useradd -L daemon -s /sbin/nologin -d /usr/local/ammb -c "AMMB bridge" -g =uid ammb
+usermod -G dialer ammb
+```
+
+4. Install and enable the service:
+
+```sh
+install -m 0555 packaging/openbsd/ammb /etc/rc.d/ammb
+rcctl enable ammb
+rcctl start ammb
+```
+
+Read logs with `tail -f /var/log/daemon`. Set `MESSAGE_LOG_FILE` to an absolute path. Override `ammb_flags`, `ammb_user`, or `ammb_logger` from `/etc/rc.conf.local` when the install location differs.
 
 ## Operational Notes
 - Only one process can access a serial port at a time.
@@ -84,7 +176,7 @@ journal; run the explicit `--check` command for the full diagnostic report.
 - To update, pull the latest code, reinstall requirements if needed, and restart the service.
 
 ## Troubleshooting
-- **Serial port access denied:** Ensure no other process is using the port and the service user is in `dialout`.
+- **Serial port access denied:** Ensure no other process is using the port. On Linux the service user belongs to `dialout`. On FreeBSD and OpenBSD it belongs to `dialer`, and the configured path is a callout device (`/dev/cuaU*` or FreeBSD `/dev/cuau*`).
 - **No messages/events:** Check device connection and config. Enable debug logging for more details.
 - **API 401:** An `API_TOKEN` is configured. Send `Authorization: Bearer <token>` or `X-API-Token`.
 

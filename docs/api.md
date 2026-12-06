@@ -1,6 +1,6 @@
 # REST API Documentation
 
-**Last Updated: November 30, 2026**
+**Last Updated: December 6, 2026**
 
 The Akita Meshtastic Meshcore Bridge (AMMB) includes an optional REST API server for monitoring and controlling the bridge. The API is disabled by default and can be enabled by setting `API_ENABLED = True` in `config.ini`.
 
@@ -41,19 +41,19 @@ Get the health status of all bridge components.
 ```json
 {
   "status": "healthy",
-  "timestamp": "2025-12-31T10:00:00",
+  "timestamp": "2026-12-06T10:00:00",
   "components": {
     "meshtastic": {
       "name": "meshtastic",
       "status": "healthy",
-      "last_check": "2025-12-31T10:00:00",
+      "last_check": "2026-12-06T10:00:00",
       "message": "Connected",
       "details": {}
     },
     "external": {
       "name": "external",
       "status": "healthy",
-      "last_check": "2025-12-31T10:00:00",
+      "last_check": "2026-12-06T10:00:00",
       "message": "Serial connected",
       "details": {}
     }
@@ -81,7 +81,7 @@ Get detailed metrics and statistics for the bridge.
 {
   "bridge": {
     "uptime_seconds": 3600.5,
-    "start_time": "2025-12-31T09:00:00"
+    "start_time": "2026-12-06T09:00:00"
   },
   "meshtastic": {
     "messages": {
@@ -89,15 +89,15 @@ Get detailed metrics and statistics for the bridge.
       "total_sent": 120,
       "total_dropped": 2,
       "total_errors": 1,
-      "last_received": "2025-12-31T10:00:00",
-      "last_sent": "2025-12-31T10:00:00",
+      "last_received": "2026-12-06T10:00:00",
+      "last_sent": "2026-12-06T10:00:00",
       "bytes_received": 15000,
       "bytes_sent": 12000
     },
     "connection": {
       "connection_count": 1,
       "disconnection_count": 0,
-      "last_connected": "2025-12-31T09:00:00",
+      "last_connected": "2026-12-06T09:00:00",
       "last_disconnected": null,
       "total_uptime_seconds": 3600.5,
       "current_uptime_seconds": 3600.5
@@ -109,15 +109,15 @@ Get detailed metrics and statistics for the bridge.
       "total_sent": 95,
       "total_dropped": 0,
       "total_errors": 0,
-      "last_received": "2025-12-31T10:00:00",
-      "last_sent": "2025-12-31T10:00:00",
+      "last_received": "2026-12-06T10:00:00",
+      "last_sent": "2026-12-06T10:00:00",
       "bytes_received": 10000,
       "bytes_sent": 9500
     },
     "connection": {
       "connection_count": 1,
       "disconnection_count": 0,
-      "last_connected": "2025-12-31T09:00:00",
+      "last_connected": "2026-12-06T09:00:00",
       "last_disconnected": null,
       "total_uptime_seconds": 3600.5,
       "current_uptime_seconds": 3600.5
@@ -144,7 +144,7 @@ Get combined health and metrics information.
 {
   "health": {
     "status": "healthy",
-    "timestamp": "2025-12-31T10:00:00",
+    "timestamp": "2026-12-06T10:00:00",
     "components": { ... }
   },
   "metrics": {
