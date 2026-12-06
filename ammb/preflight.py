@@ -323,20 +323,20 @@ def _config_diagnostics(config: BridgeConfig) -> list[Diagnostic]:
             )
         )
 
-    if config.external_transport == "serial":
-        diagnostics.extend(_serial_diagnostics(config))
-    else:
+    if config.external_transport == "mqtt":
         diagnostics.extend(_mqtt_diagnostics(config))
+    diagnostics.extend(_serial_diagnostics(config))
 
     return diagnostics
 
 
 def _serial_diagnostics(config: BridgeConfig) -> list[Diagnostic]:
     diagnostics: list[Diagnostic] = []
-    ports = [
+    ports: list[tuple[str, str | None]] = [
         ("Meshtastic serial port", config.meshtastic_port),
-        ("External serial port", config.serial_port),
     ]
+    if config.external_transport == "serial":
+        ports.append(("External serial port", config.serial_port))
     pi_model = _raspberry_pi_model()
     for label, port in ports:
         if not port:
@@ -372,10 +372,11 @@ def _serial_diagnostics(config: BridgeConfig) -> list[Diagnostic]:
                 )
             )
 
-    if config.serial_protocol == "companion_radio" and config.serial_baud not in {
-        115200,
-        57600,
-    }:
+    if (
+        config.external_transport == "serial"
+        and config.serial_protocol == "companion_radio"
+        and config.serial_baud not in {115200, 57600}
+    ):
         diagnostics.append(
             Diagnostic(
                 "warning",

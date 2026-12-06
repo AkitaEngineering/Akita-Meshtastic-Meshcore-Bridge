@@ -443,14 +443,12 @@ curl http://localhost:8080/api/health
 
 When preparing a release:
 
-1. Update version in `ammb/version.py` and `pyproject.toml`
-2. Update `CHANGELOG.md` with release notes
-3. Update documentation dates
-4. Run full test suite
-5. Run linters and type checkers
-6. Smoke-test the relevant operator entrypoints (`run_bridge.py`, `run_bridge_tui.py`, and/or `run_bridge_async.py`)
-7. Create git tag
-8. Push to repository
+1. Update the version in `ammb/version.py`. The package build and APIs read this value.
+2. Move the unreleased notes into the new release in `CHANGELOG.md`. Update the release links in the README and deployment guide.
+3. Run the Python CI checks, including `pip-audit -r requirements.txt`.
+4. Build and check the wheel and source distribution with `python -m build` and `python -m twine check dist/*`.
+5. Install the wheel in a fresh virtual environment and smoke-test `run-bridge`, `run-bridge-async`, and `run-bridge-tui --check`.
+6. Tag the release commit as `v<version>` and push it. The tag runs CI again, including a check that it matches the installed package version.
 
 ## Getting Help
 

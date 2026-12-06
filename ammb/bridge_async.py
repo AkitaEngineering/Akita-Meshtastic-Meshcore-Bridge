@@ -10,6 +10,7 @@ and metrics share process state with the running bridge.
 import asyncio
 import logging
 import threading
+from concurrent.futures import Future
 from typing import Optional
 
 from ammb.bridge import Bridge
@@ -82,8 +83,18 @@ class AsyncBridge:
                 )
                 raise RuntimeError("Failed to start the configured async API") from e
 
+        bridge_result: Future[None] = Future()
+
+        def run_bridge() -> None:
+            try:
+                self.bridge.run()
+            except Exception as exc:
+                bridge_result.set_exception(exc)
+            else:
+                bridge_result.set_result(None)
+
         self._bridge_thread = threading.Thread(
-            target=self.bridge.run,
+            target=run_bridge,
             name="AMMB-Bridge",
             daemon=True,
         )
@@ -100,6 +111,8 @@ class AsyncBridge:
                         ) from failure
                     raise RuntimeError("Async API server stopped unexpectedly")
                 await asyncio.sleep(0.25)
+            if bridge_result.done():
+                bridge_result.result()
         except asyncio.CancelledError:
             self.logger.info("AsyncBridge received cancellation signal.")
             raise

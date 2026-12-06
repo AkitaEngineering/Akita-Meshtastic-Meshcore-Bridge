@@ -65,6 +65,22 @@ def test_async_bridge_disables_duplicate_sync_api():
     assert config.api_enabled is True
 
 
+def test_async_bridge_propagates_production_startup_failure():
+    config = make_bridge_config(api_enabled=False)
+    fake = _FakeProductionBridge(config)
+
+    def fail_startup():
+        raise RuntimeError("Meshtastic startup failed")
+
+    fake.run = fail_startup
+    with patch("ammb.bridge_async.Bridge", return_value=fake):
+        bridge = AsyncBridge(config)
+        with pytest.raises(RuntimeError, match="Meshtastic startup failed"):
+            asyncio.run(bridge.start())
+
+    assert fake.stopped
+
+
 @pytest.mark.parametrize("failure", [RuntimeError("API failed"), SystemExit(1)])
 def test_async_api_failure_always_stops_bridge(failure):
     config = make_bridge_config(api_enabled=True)

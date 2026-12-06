@@ -4,11 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "akita-mesh-bridge"
-version = "2.3.0"
 description = "Bridge between Meshtastic and MeshCore networks"
 readme = "README.md"
 requires-python = ">=3.10"
-dynamic = ["dependencies"]
+dynamic = ["dependencies", "version"]
 license = "GPL-3.0-only"
 license-files = ["LICENSE"]
 authors = [
@@ -36,6 +35,7 @@ Issues = "https://github.com/AkitaEngineering/Akita-Meshtastic-Meshcore-Bridge/i
 
 [tool.setuptools.dynamic]
 dependencies = {file = ["requirements.txt"]}
+version = {attr = "ammb.version.__version__"}
 
 [tool.setuptools]
 packages = ["ammb"]
@@ -50,8 +50,11 @@ py-modules = [
     "CHANGELOG.md",
     "DEPLOYMENT.md",
     "examples/config.ini.example",
+    "examples/config.raspberry-pi.ini",
     "packaging/ammb.service",
 ]
+"share/akita-mesh-bridge/freebsd" = ["packaging/freebsd/ammb"]
+"share/akita-mesh-bridge/openbsd" = ["packaging/openbsd/ammb"]
 
 [project.scripts]
 run-bridge = "run_bridge:main"
@@ -67,3 +70,4 @@ follow_imports = "skip"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+asyncio_default_fixture_loop_scope = "function"

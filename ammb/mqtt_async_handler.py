@@ -5,6 +5,7 @@ Async MQTT handler using asyncio-mqtt for external network interface.
 import asyncio
 import json
 import logging
+import ssl
 from typing import Any, Callable, Optional
 from asyncio_mqtt import Client, MqttError
 
@@ -27,16 +28,24 @@ class MQTTAsyncHandler:
         self._message_handler: Optional[Callable[[dict], None]] = None
         self._running = False
 
-    async def connect(self):
-        self._client = Client(self.broker, port=self.port, username=self.username, password=self.password, client_id=self.client_id)
+    async def connect(self) -> None:
+        tls_context = None
         if self.tls:
-            tls_params = {}
-            if self.tls_ca_certs:
-                tls_params['ca_certs'] = self.tls_ca_certs
+            tls_context = ssl.create_default_context(cafile=self.tls_ca_certs)
             if self.tls_insecure:
-                tls_params['cert_reqs'] = False
-            self._client.tls_set(**tls_params)
-        await self._client.connect()
+                tls_context.check_hostname = False
+                tls_context.verify_mode = ssl.CERT_NONE
+
+        client = Client(
+            self.broker,
+            port=self.port,
+            username=self.username,
+            password=self.password,
+            client_id=self.client_id,
+            tls_context=tls_context,
+        )
+        await client.connect()
+        self._client = client
         self.logger.info(f"Connected to MQTT broker {self.broker}:{self.port}")
 
     async def disconnect(self):
@@ -57,9 +66,11 @@ class MQTTAsyncHandler:
     async def run(self):
         if not self._client:
             await self.connect()
+        client = self._client
+        assert client is not None
         self._running = True
-        async with self._client.unfiltered_messages() as messages:
-            await self._client.subscribe(self.topic_in, qos=self.qos)
+        async with client.unfiltered_messages() as messages:
+            await client.subscribe(self.topic_in, qos=self.qos)
             self.logger.info(f"Subscribed to {self.topic_in}")
             async for msg in messages:
                 try:

@@ -10,6 +10,7 @@
 #   ammb_config="/usr/local/etc/ammb/config.ini"
 #   ammb_python="/usr/local/ammb/.venv/bin/python"
 #   ammb_logfile="/var/log/ammb.log"
+#   ammb_bridge_user="ammb"
 
 # PROVIDE: ammb
 # REQUIRE: DAEMON NETWORKING
@@ -24,7 +25,7 @@ desc="Akita Meshtastic Meshcore Bridge"
 load_rc_config "$name"
 
 : "${ammb_enable:=NO}"
-: "${ammb_user:=ammb}"
+: "${ammb_bridge_user:=ammb}"
 : "${ammb_chdir:=/usr/local/ammb}"
 : "${ammb_config:=/usr/local/etc/ammb/config.ini}"
 : "${ammb_python:=${ammb_chdir}/.venv/bin/python}"
@@ -35,7 +36,9 @@ command="/usr/sbin/daemon"
 # -P records the supervisor pid. Combined with -r, `service ammb stop`
 # signals daemon(8), which forwards SIGTERM to the bridge and does not
 # restart it. -H reopens the log after newsyslog sends SIGHUP.
-command_args="-r -H -P ${pidfile} -u ${ammb_user} -o ${ammb_logfile} \
+# daemon(8) needs root to open the pid and log files. -u drops only
+# the bridge process to the service account.
+command_args="-r -H -P ${pidfile} -u ${ammb_bridge_user} -o ${ammb_logfile} \
 ${ammb_python} ${ammb_chdir}/run_bridge.py --config ${ammb_config}"
 
 run_rc_command "$1"

@@ -14,7 +14,7 @@ from .config_handler import BridgeConfig
 from .health import HealthStatus, get_health_monitor
 from .meshcore_handler import MeshcoreHandler
 from .meshtastic_handler import MeshtasticHandler
-from .message_logger import configure_message_logger, get_message_logger
+from .message_logger import configure_message_logger
 from .metrics import get_metrics
 from .mqtt_handler import MQTTHandler
 
@@ -36,6 +36,7 @@ class Bridge:
         self.logger = logging.getLogger(__name__)
         self.config = config
         self.shutdown_event = threading.Event()
+        self._lifecycle_lock = threading.Lock()
         self._stopped = False
 
         self.to_meshtastic_queue = Queue(maxsize=config.queue_size)
@@ -120,7 +121,7 @@ class Bridge:
                 "All required handlers initialized successfully."
             )
 
-        except (ValueError, Exception) as e:
+        except Exception as e:
             self.logger.critical(
                 "Failed to initialize handlers: %s. Bridge cannot start.",
                 e,
@@ -129,21 +130,24 @@ class Bridge:
             self.stop()
             self.external_handler = None
 
-    def run(self):
+    def run(self) -> None:
+        """Run the bridge until stopped, propagating fatal startup errors."""
         try:
-            self._run()
+            with self._lifecycle_lock:
+                if self.shutdown_event.is_set():
+                    return
+                self._start()
+            # An indefinite Event.wait() can defer SIGTERM on some platforms.
+            while not self.shutdown_event.is_set():
+                time.sleep(1)
         finally:
             self.stop()
 
-    def _run(self):
+    def _start(self) -> None:
         self.logger.info("Starting AMMB run sequence...")
 
         if not self.external_handler:
-            self.logger.error(
-                "One or more handlers failed to initialize. Bridge cannot run."
-            )
-            self.stop()
-            return
+            raise RuntimeError("One or more handlers failed to initialize")
 
         self.logger.info("Attempting initial network connections...")
         if self.meshtastic_handler:
@@ -154,12 +158,13 @@ class Bridge:
                         "Sender thread will keep retrying."
                     )
                 else:
-                    self.logger.critical(
+                    raise RuntimeError(
                         "Failed to connect to Meshtastic device on "
                         "startup. Bridge cannot start."
                     )
-                    self.stop()
-                    return
+
+        if self.shutdown_event.is_set():
+            return
 
         if not self.external_handler.connect():
             handler_type = type(self.external_handler).__name__
@@ -168,23 +173,17 @@ class Bridge:
                 "Handler will keep trying in background.",
                 handler_type,
             )
-        self.logger.info("Starting handler background tasks/threads...")
-        try:
-            if self.meshtastic_handler:
-                self.meshtastic_handler.start_sender()
-            if hasattr(self.external_handler, "start_threads"):
-                self.external_handler.start_threads()
-            elif hasattr(self.external_handler, "start_publisher"):
-                self.external_handler.start_publisher()
 
-        except Exception as e:
-            self.logger.critical(
-                "Failed to start handler background tasks: %s",
-                e,
-                exc_info=True,
-            )
-            self.stop()
+        if self.shutdown_event.is_set():
             return
+
+        self.logger.info("Starting handler background tasks/threads...")
+        if self.meshtastic_handler:
+            self.meshtastic_handler.start_sender()
+        if hasattr(self.external_handler, "start_threads"):
+            self.external_handler.start_threads()
+        elif hasattr(self.external_handler, "start_publisher"):
+            self.external_handler.start_publisher()
 
         # Start API server if enabled
         if self.api_server:
@@ -195,28 +194,17 @@ class Bridge:
             "(Press Ctrl+C to stop)"
         )
 
-        try:
-            while not self.shutdown_event.is_set():
-                time.sleep(1)
-
-        except Exception as e:
-            self.logger.critical(
-                f"Unexpected error in main bridge loop: {e}", exc_info=True
-            )
-        finally:
-            self.logger.info(
-                "Main loop exiting. Initiating shutdown sequence..."
-            )
-            self.stop()
-
-    def stop(self):
-        if self._stopped:
-            return
-        self._stopped = True
-
-        self.logger.info("Signaling shutdown to all components...")
+    def stop(self) -> None:
+        """Signal shutdown and wait for startup or cleanup already in progress."""
         self.shutdown_event.set()
+        with self._lifecycle_lock:
+            if self._stopped:
+                return
+            self._stopped = True
+            self._stop_components()
 
+    def _stop_components(self) -> None:
+        self.logger.info("Stopping all bridge components...")
         # Stop API server
         if self.api_server:
             try:
@@ -236,5 +224,5 @@ class Bridge:
                     f"Error stopping handler: {e}", exc_info=True
                 )
 
-        get_message_logger().stop()
+        self.message_logger.stop()
         self.logger.info("Bridge shutdown sequence complete.")

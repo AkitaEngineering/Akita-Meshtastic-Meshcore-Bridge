@@ -103,6 +103,8 @@ dtparam=uart0=on
 
 On Pi 3 and Pi 4, remove `console=serial0,115200` from `cmdline.txt` so a login shell does not own the header. Reboot, then use `/dev/serial0`. `dtoverlay=disable-bt` puts the PL011 UART on that header. Without it, `/dev/serial0` is the mini UART and its baud follows the core clock. Preflight warns when the configured node resolves to `ttyS*`.
 
+If the `hciuart` Bluetooth service is installed, disable it with `sudo systemctl disable --now hciuart` when using the `disable-bt` overlay.
+
 On Pi 5, GPIO 14 and 15 appear as `/dev/ttyAMA0` after `dtparam=uart0=on`. `/dev/serial0` and `/dev/ttyAMA10` stay on the separate debug connector. Do not set `enable_uart=1` for the radio: on current firmware that can move the console onto the GPIO pins. Leave the debug console where it is, and do not start a getty on `/dev/ttyAMA0`.
 
 `python run_bridge_tui.py --check` reports a missing GPIO node with the matching enable line, and it warns when a Pi 5 config still points at the debug connector.
@@ -111,10 +113,18 @@ On Pi 5, GPIO 14 and 15 appear as `/dev/ttyAMA0` after `dtparam=uart0=on`. `/dev
 
 The rc.d script is `packaging/freebsd/ammb`. It uses `daemon(8)` with restart supervision and writes the bridge log to `/var/log/ammb.log`. `service ammb stop` signals the supervisor, which forwards `SIGTERM` to the bridge.
 
-1. Install Python 3.10 or newer from packages (`pkg install python3`) and clone the repository to `/usr/local/ammb`.
-2. Create the virtualenv there and install `requirements.txt`.
-3. Copy the config to `/usr/local/etc/ammb/config.ini`. Use `/dev/cuaU0` for the first USB serial device, or `/dev/cuau0` for the first on-board UART. These are callout devices.
-4. Create the service user and let `dialer` open the serial nodes:
+1. Install Python and its native extensions, clone the repository, and create a virtual environment that can use the extensions. The package names below are for FreeBSD 14.4 with Python 3.12. Use the prefix that matches your installed Python.
+
+   ```sh
+   pkg install git python3 py312-cryptography py312-pycryptodome py312-protobuf py312-pydantic2 py312-pyyaml
+   git clone https://github.com/AkitaEngineering/Akita-Meshtastic-Meshcore-Bridge.git /usr/local/ammb
+   cd /usr/local/ammb
+   python3 -m venv --system-site-packages .venv
+   .venv/bin/python -m pip install -r requirements.txt
+   ```
+
+2. Create `/usr/local/etc/ammb` and copy the config to `/usr/local/etc/ammb/config.ini`. Use `/dev/cuaU0` for the first USB serial device, or `/dev/cuau0` for the first on-board UART. These are callout devices.
+3. Create the service user and let `dialer` open the serial nodes:
 
 ```sh
 pw useradd ammb -d /usr/local/ammb -s /usr/sbin/nologin -c "AMMB bridge"
@@ -135,7 +145,7 @@ devfs_system_ruleset="localrules"
 
 Then `service devfs restart`.
 
-5. Install and enable the service:
+4. Install and enable the service:
 
 ```sh
 install -m 0555 packaging/freebsd/ammb /usr/local/etc/rc.d/ammb
@@ -143,14 +153,23 @@ sysrc ammb_enable=YES
 service ammb start
 ```
 
-Follow the log with `tail -f /var/log/ammb.log`. Paths with spaces are not supported in the rc variables. Set `MESSAGE_LOG_FILE` to an absolute path. The script was written for the `daemon(8)` in FreeBSD 13.2 and later, which provides `-o` and `-H`.
+Follow the log with `tail -f /var/log/ammb.log`. To change the account that runs the bridge, set `ammb_bridge_user` in `/etc/rc.conf`. Paths with spaces are not supported in the rc variables. Set `MESSAGE_LOG_FILE` to an absolute path. The script was written for the `daemon(8)` in FreeBSD 13.2 and later, which provides `-o` and `-H`.
 
 ## OpenBSD
 
 The rc.d script is `packaging/openbsd/ammb`. It starts the same `run_bridge.py` in the background and sends logs to syslog at `daemon.info`. `rcctl stop ammb` sends `SIGTERM`.
 
-1. Install Python 3.10 or newer (`pkg_add python3`). If `python3 -m venv` has no pip, install `py3-pip` as well. Clone the repository to `/usr/local/ammb`, create the virtualenv, and install `requirements.txt`.
-2. Copy the config to `/etc/ammb/config.ini`. USB serial callout devices are `/dev/cuaU0`, `/dev/cuaU1`, and so on, once `ucom(4)` attaches.
+1. Install the OpenBSD Python packages and create a virtual environment that can use the native extensions. On OpenBSD 7.9, `py3-pip` installs the default Python 3 interpreter.
+
+   ```sh
+   pkg_add git py3-pip py3-cryptography py3-cryptodome py3-protobuf py3-pydantic py3-yaml
+   git clone https://github.com/AkitaEngineering/Akita-Meshtastic-Meshcore-Bridge.git /usr/local/ammb
+   cd /usr/local/ammb
+   python3 -m venv --system-site-packages .venv
+   .venv/bin/python -m pip install -r requirements.txt
+   ```
+
+2. Create `/etc/ammb` and copy the config to `/etc/ammb/config.ini`. USB serial callout devices are `/dev/cuaU0`, `/dev/cuaU1`, and so on, once `ucom(4)` attaches.
 3. Create the service user in the `dialer` group:
 
 ```sh

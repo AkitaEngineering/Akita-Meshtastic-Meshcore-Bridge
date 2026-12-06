@@ -6,6 +6,7 @@ name: Python CI for AMMB
 on:
   push:
     branches: ["main"]
+    tags: ["v*"]
   pull_request:
     branches: ["main"]
   workflow_dispatch:
@@ -54,3 +55,31 @@ jobs:
         run: |
           python -m build
           twine check dist/*
+
+      - name: Smoke-test the installed wheel
+        if: matrix.python-version == '3.12'
+        run: |
+          python -m venv "$RUNNER_TEMP/ammb-wheel"
+          source "$RUNNER_TEMP/ammb-wheel/bin/activate"
+          python -m pip install dist/*.whl
+          python -m pip check
+          cd "$RUNNER_TEMP"
+          run-bridge --help
+          run-bridge-async --help
+          python - <<'PY'
+          import os
+          import subprocess
+          import sys
+          from importlib.metadata import version
+          from pathlib import Path
+
+          from ammb import __version__
+
+          assert version("akita-mesh-bridge") == __version__
+          if os.environ["GITHUB_REF_TYPE"] == "tag":
+              assert os.environ["GITHUB_REF_NAME"] == f"v{__version__}"
+          data = Path(sys.prefix) / "share" / "akita-mesh-bridge"
+          for path in ("ammb.service", "freebsd/ammb", "openbsd/ammb", "config.raspberry-pi.ini"):
+              assert (data / path).is_file(), f"Missing deployment asset: {path}"
+          subprocess.run(["run-bridge-tui", "--check", "--config", str(data / "config.raspberry-pi.ini")], check=True)
+          PY

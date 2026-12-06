@@ -1,12 +1,14 @@
 import json
+import ssl
 import threading
 from queue import Queue
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from ammb.mqtt_handler import MQTTHandler
+from ammb.mqtt_async_handler import MQTTAsyncHandler
 from tests.conftest import make_bridge_config
 
 
@@ -68,6 +70,19 @@ def test_mqtt_invalid_payload_is_rejected(mqtt_handler):
     handler._on_message(None, None, msg)
 
     assert to_mesh.empty()
+
+
+@pytest.mark.asyncio
+async def test_legacy_async_mqtt_passes_tls_context_to_client():
+    handler = MQTTAsyncHandler("localhost", 8883, "ammb/in", "ammb/out", tls=True)
+    with patch("ammb.mqtt_async_handler.Client") as client:
+        client.return_value.connect = AsyncMock()
+        await handler.connect()
+
+    context = client.call_args.kwargs["tls_context"]
+    assert context.check_hostname
+    assert context.verify_mode == ssl.CERT_REQUIRED
+    client.return_value.connect.assert_awaited_once()
 
 
 def test_mqtt_rate_limit_drops_excess_messages():

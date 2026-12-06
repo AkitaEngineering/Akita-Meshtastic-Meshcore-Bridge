@@ -143,6 +143,28 @@ LOG_LEVEL = DEBUG
     assert "External serial port" in titles
 
 
+def test_preflight_checks_meshtastic_port_with_mqtt(tmp_path):
+    missing_port = "/dev/ammb-test-missing-radio"
+    config_path = _write_config(
+        tmp_path / "mqtt.ini",
+        f"""
+MESHTASTIC_SERIAL_PORT = {missing_port}
+EXTERNAL_TRANSPORT = mqtt
+MQTT_BROKER = localhost
+MQTT_TOPIC_IN = ammb/in
+MQTT_TOPIC_OUT = ammb/out
+""",
+    )
+
+    report = run_preflight(str(config_path), importer=_fake_importer)
+
+    assert report.ready
+    assert any(
+        item.title == "Meshtastic serial port" and missing_port in item.detail
+        for item in report.diagnostics
+    )
+
+
 def test_preflight_names_freebsd_callout_devices(tmp_path, monkeypatch):
     monkeypatch.setattr("ammb.preflight.platform.system", lambda: "FreeBSD")
     config_path = _write_config(

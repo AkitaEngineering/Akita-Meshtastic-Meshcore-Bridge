@@ -7,6 +7,10 @@
 ### December 6, 2026
 - Added FreeBSD and OpenBSD service scripts, serial device names, and preflight hints. The callout devices are `/dev/cuaU*` on both, plus `/dev/cuau*` for FreeBSD UARTs. The serial group is `dialer`.
 - Added Raspberry Pi 3, Pi 4, and Pi 5 serial guidance. Pi 3 and Pi 4 use `/dev/serial0` on the GPIO header. Pi 5 uses `/dev/ttyAMA0` there; `/dev/serial0` stays on the debug connector. Preflight warns when the configured node is the mini UART or the Pi 5 debug UART.
+- Fatal startup errors now produce a failing exit status in both headless commands. Service managers can detect the failure, and shutdown waits for startup to release its resources.
+- Fixed the FreeBSD service supervisor's permissions and included both BSD scripts and the Raspberry Pi example in the wheel.
+- Preflight checks the Meshtastic serial port with both external transports. The legacy async MQTT handler now initializes TLS through the MQTT client's SSL context.
+- The package and API share one version value. CI checks the installed wheel and verifies that each release tag matches its version.
 
 ### November 30, 2026
 These commits are on `main` after tag `v2.3.0`.

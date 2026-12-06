@@ -1,6 +1,8 @@
 import threading
 from unittest.mock import patch
 
+import pytest
+
 from ammb.bridge import Bridge
 from tests.conftest import make_bridge_config
 
@@ -93,7 +95,8 @@ def test_bridge_can_fail_closed_when_retry_disabled():
         "ammb.bridge.MeshcoreHandler", return_value=fake_ext
     ):
         bridge = Bridge(config)
-        bridge.run()
+        with pytest.raises(RuntimeError, match="Failed to connect to Meshtastic"):
+            bridge.run()
 
     assert fake_mt.connect_calls == 1
     assert fake_mt.started is False
@@ -124,8 +127,6 @@ def test_meshtastic_sender_reconnects_instead_of_dropping():
 
 
 def test_api_startup_failure_stops_started_handlers():
-    import pytest
-
     fake_mt = _FakeMeshtastic()
     fake_ext = _FakeExternal()
     with patch("ammb.bridge.MeshtasticHandler", return_value=fake_mt), patch(
