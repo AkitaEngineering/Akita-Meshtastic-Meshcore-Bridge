@@ -294,7 +294,7 @@ Example observer packet (inbound from firmware):
 * **Solution:**
   * Verify the port name using `meshtastic --port list` or OS tools
   * Ensure the device is plugged in and drivers are installed
-  * Check permissions. Linux, including Raspberry Pi OS, uses the `dialout` group (`sudo usermod -a -G dialout $USER`). FreeBSD and OpenBSD use the `dialer` group and callout devices such as `/dev/cuaU0`
+  * Check permissions. Linux, including Raspberry Pi OS, uses the `dialout` group (`sudo usermod -a -G dialout $USER`). FreeBSD and OpenBSD use the `dialer` group and callout devices such as `/dev/cuaU0`. On NetBSD use `/dev/dtyU0` for the first USB serial device and grant `dialer` access. [NetBSD deployment instructions](../DEPLOYMENT.md#netbsd)
   * On a Raspberry Pi, USB radios are `/dev/ttyACM*` or `/dev/ttyUSB*`. The GPIO header is `/dev/serial0` on Pi 3 and Pi 4, and `/dev/ttyAMA0` on Pi 5. See [DEPLOYMENT.md](../DEPLOYMENT.md) for the `config.txt` lines
 
 **Error: `Error connecting to Serial device: [Errno 2] No such file or directory: '/dev/ttyS0'`**
@@ -308,7 +308,7 @@ Example observer packet (inbound from firmware):
 **Error: `serial.SerialException: Could not configure port: (5, 'Input/output error')`**
 
 * **Cause:** The user running the script doesn't have permission to access the serial port.
-* **Solution:** Add your user to the serial group and start a new login. Linux: `sudo usermod -a -G dialout $USER`. FreeBSD: add the user to `dialer` and allow that group to open `cuaU*` and `cuau*` in `devfs.rules`. OpenBSD: add the user to `dialer`.
+* **Solution:** Add your user to the serial group and start a new login. Linux: `sudo usermod -a -G dialout $USER`. FreeBSD: add the user to `dialer` and allow that group to open `cuaU*` and `cuau*` in `devfs.rules`. On OpenBSD, add the user to `dialer`. On NetBSD, add the user to `dialer` and grant the group read/write access to the configured `/dev/dty*` node.
 
 ### Message Issues
 

@@ -12,6 +12,7 @@
 # Example Windows: COM3
 # Example FreeBSD/OpenBSD USB serial callout: /dev/cuaU0
 # Example FreeBSD on-board UART callout: /dev/cuau0
+# NetBSD USB serial uses a callout node such as /dev/dtyU0.
 MESHTASTIC_SERIAL_PORT = /dev/ttyUSB0
 
 
@@ -34,6 +35,7 @@ EXTERNAL_TRANSPORT = serial
 # Example Windows: COM4, COM5
 # Example FreeBSD/OpenBSD USB serial callout: /dev/cuaU1
 # Example FreeBSD on-board UART callout: /dev/cuau1
+# Example NetBSD callout devices include /dev/dtyU1 for USB and /dev/dty00 for UART.
 SERIAL_PORT = /dev/ttyS0
 
 # Baud rate for the serial connection. MUST match the device's setting.

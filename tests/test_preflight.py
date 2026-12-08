@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 from ammb.preflight import (
@@ -205,6 +206,39 @@ LOG_LEVEL = INFO
 
     assert "/dev/cuaU*" in actions
     assert "ucom" in actions
+
+
+def test_preflight_reports_netbsd_callout_devices_and_permissions(tmp_path, monkeypatch):
+    usb_port = "/dev/dtyU0"
+    uart_port = "/dev/dty00"
+    exists = Path.exists
+    access = os.access
+    monkeypatch.setattr("ammb.preflight.platform.system", lambda: "NetBSD")
+    monkeypatch.setattr(Path, "exists", lambda path: (
+        str(path) != usb_port and (str(path) == uart_port or exists(path))
+    ))
+    monkeypatch.setattr(os, "access", lambda path, mode: (
+        str(path) != uart_port and access(path, mode)
+    ))
+    config_path = _write_config(
+        tmp_path / "serial.ini",
+        f"""
+MESHTASTIC_SERIAL_PORT = {usb_port}
+EXTERNAL_TRANSPORT = serial
+SERIAL_PORT = {uart_port}
+SERIAL_BAUD_RATE = 115200
+SERIAL_PROTOCOL = companion_radio
+""",
+    )
+
+    report = run_preflight(str(config_path), importer=_fake_importer)
+    actions = {item.title: item.action for item in report.diagnostics}
+
+    assert "/dev/dtyU*" in actions["Meshtastic serial port"]
+    assert "/dev/dty00" in actions["Meshtastic serial port"]
+    assert "./MAKEDEV ucom0" in actions["Meshtastic serial port"]
+    assert "dialer" in actions["External serial port permissions"]
+    assert "chmod 0660" in actions["External serial port permissions"]
 
 
 def test_preflight_pi5_gpio_uart_is_ttyama0(tmp_path, monkeypatch):

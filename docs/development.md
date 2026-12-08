@@ -7,9 +7,9 @@ This guide provides instructions for setting up a development environment, runni
 ## Setting Up Development Environment
 
 Use Python 3.10 or newer for development and test runs. Runtime support is
-Python 3.10+ on Linux, Windows, FreeBSD, and OpenBSD, including Raspberry
-Pi 3, Pi 4, and Pi 5. CI runs 3.10, 3.11,
-and 3.12 on Linux. The dev toolchain requires
+Python 3.10+ on Linux, Windows, FreeBSD, NetBSD, and OpenBSD. Linux support
+includes Raspberry Pi 3, Pi 4, and Pi 5. CI runs 3.10, 3.11, and 3.12 on Linux.
+The dev toolchain requires
 `pytest` 9.0.3+ to address CVE-2025-71176.
 
 1. **Clone the repository:**
@@ -67,6 +67,7 @@ Akita-Meshtastic-Meshcore-Bridge/
 ├── packaging/
 │   ├── ammb.service              # Linux systemd unit
 │   ├── freebsd/ammb              # FreeBSD rc.d script
+│   ├── netbsd/ammb               # NetBSD rc.d script
 │   └── openbsd/ammb              # OpenBSD rc.d script
 ├── run_bridge.py                 # Headless production entry point
 ├── run_bridge_async.py           # Same bridge, optional in-process FastAPI

@@ -79,7 +79,13 @@ jobs:
           if os.environ["GITHUB_REF_TYPE"] == "tag":
               assert os.environ["GITHUB_REF_NAME"] == f"v{__version__}"
           data = Path(sys.prefix) / "share" / "akita-mesh-bridge"
-          for path in ("ammb.service", "freebsd/ammb", "openbsd/ammb", "config.raspberry-pi.ini"):
+          for path in (
+              "ammb.service",
+              "freebsd/ammb",
+              "netbsd/ammb",
+              "openbsd/ammb",
+              "config.raspberry-pi.ini",
+          ):
               assert (data / path).is_file(), f"Missing deployment asset: {path}"
           subprocess.run(["run-bridge-tui", "--check", "--config", str(data / "config.raspberry-pi.ini")], check=True)
           PY

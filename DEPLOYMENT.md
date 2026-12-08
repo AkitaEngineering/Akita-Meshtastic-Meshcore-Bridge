@@ -1,8 +1,8 @@
 # Akita Meshtastic Meshcore Bridge Deployment Guide
 
-**Last Updated: December 6, 2026**
+**Last Updated: December 7, 2026**
 
-Current release: [2.3.0](https://github.com/AkitaEngineering/Akita-Meshtastic-Meshcore-Bridge/releases/tag/v2.3.0). Platform notes below for FreeBSD, OpenBSD, and Raspberry Pi are newer than that tag.
+Current release: [2.3.0](https://github.com/AkitaEngineering/Akita-Meshtastic-Meshcore-Bridge/releases/tag/v2.3.0). Platform notes below for FreeBSD, NetBSD, OpenBSD, and Raspberry Pi are newer than that tag.
 
 Operator guides: [Usage](docs/usage.md), [Configuration](docs/configuration.md), [REST API](docs/api.md).
 
@@ -10,7 +10,7 @@ Operator guides: [Usage](docs/usage.md), [Configuration](docs/configuration.md),
 - Python 3.10+ (recommended: 3.11 or 3.12)
 - All hardware connected and serial ports identified
 - MQTT broker (if using MQTT transport)
-- A dedicated OS user that can access the serial devices. Linux uses the `dialout` group. FreeBSD and OpenBSD use the `dialer` group.
+- A dedicated OS user that can access the serial devices. Linux uses the `dialout` group. The BSD instructions below use `dialer`.
 
 ## Installation
 1. Clone the repository:
@@ -23,8 +23,8 @@ Operator guides: [Usage](docs/usage.md), [Configuration](docs/configuration.md),
    python -m venv .venv
    # Windows:
    .venv\Scripts\activate
-   # Linux, macOS, FreeBSD, and OpenBSD:
-   source .venv/bin/activate
+   # Linux, macOS, and BSD:
+   . .venv/bin/activate
    ```
 3. Install dependencies:
    ```sh
@@ -33,7 +33,7 @@ Operator guides: [Usage](docs/usage.md), [Configuration](docs/configuration.md),
 
 ## Configuration
 - Copy `examples/config.ini.example` to the config path for the service, or to `config.ini` in the working directory.
-  Linux systemd and OpenBSD rc.d use `/etc/ammb/config.ini`. FreeBSD rc.d uses `/usr/local/etc/ammb/config.ini`.
+  Linux systemd and OpenBSD rc.d use `/etc/ammb/config.ini`. FreeBSD rc.d uses `/usr/local/etc/ammb/config.ini`. NetBSD rc.d uses `/usr/pkg/etc/ammb/config.ini`.
 - Set the correct serial port, baud rate, MQTT, and API settings.
 - Ensure `SERIAL_PROTOCOL` matches your device (`companion_radio` for MeshCore USB).
 - For production MQTT, enable TLS (`MQTT_TLS_ENABLED = True`) and set credentials.
@@ -155,6 +155,49 @@ service ammb start
 
 Follow the log with `tail -f /var/log/ammb.log`. To change the account that runs the bridge, set `ammb_bridge_user` in `/etc/rc.conf`. Paths with spaces are not supported in the rc variables. Set `MESSAGE_LOG_FILE` to an absolute path. The script was written for the `daemon(8)` in FreeBSD 13.2 and later, which provides `-o` and `-H`.
 
+## NetBSD
+
+The script at `packaging/netbsd/ammb` uses the pkgsrc `daemonize` utility to run the bridge under a dedicated account. `service ammb stop` sends `SIGTERM` to the bridge and waits for it to exit. Follow the log with `tail -f /var/log/ammb.log`.
+
+1. With a pkgin repository configured, install Python and its native extensions. This example uses NetBSD 11.0 on amd64 with Python 3.12 and the default pkgsrc prefix `/usr/pkg`.
+
+   ```sh
+   pkgin install ca-certificates git-base daemonize python312 py312-pip \
+       py312-cryptography py312-cryptodome py312-protobuf py312-pydantic py312-yaml
+   git clone https://github.com/AkitaEngineering/Akita-Meshtastic-Meshcore-Bridge.git /usr/pkg/ammb
+   cd /usr/pkg/ammb
+   /usr/pkg/bin/python3.12 -m venv --system-site-packages .venv
+   .venv/bin/python -m pip install -r requirements.txt
+   ```
+
+2. Create the service account, copy the configuration, and prepare the log file.
+
+   ```sh
+   useradd -g '=uid' -G dialer -d /usr/pkg/ammb -s /sbin/nologin ammb
+   install -d -o root -g ammb -m 0750 /usr/pkg/etc/ammb
+   install -o root -g ammb -m 0640 examples/config.ini.example /usr/pkg/etc/ammb/config.ini
+   touch /var/log/ammb.log
+   chown ammb /var/log/ammb.log
+   chmod 0600 /var/log/ammb.log
+   ```
+
+3. Set the serial paths in `/usr/pkg/etc/ammb/config.ini`. Check `dmesg` for the `ucom` or `com` unit numbers. USB serial callout nodes are `/dev/dtyU0`, `/dev/dtyU1`, and so on. On amd64, `com0` uses `/dev/dty00`. Choose a port that is free of the system console and login services. If a USB node is missing, create it with `./MAKEDEV ucom0` from `/dev`, using the corresponding unit number. Grant the `dialer` group access to the nodes you configured. For two USB radios, use these commands.
+
+   ```sh
+   chgrp dialer /dev/dtyU0 /dev/dtyU1
+   chmod 0660 /dev/dtyU0 /dev/dtyU1
+   ```
+
+4. Install the service, set `ammb=YES` in `/etc/rc.conf`, and start it.
+
+   ```sh
+   install -m 0555 packaging/netbsd/ammb /etc/rc.d/ammb
+   service ammb start
+   service ammb status
+   ```
+
+Override `ammb_user`, `ammb_chdir`, `ammb_python`, `ammb_config`, `ammb_logfile`, or `ammb_daemonize` in `/etc/rc.conf` or `/etc/rc.conf.d/ammb` as needed. The service account needs read access to the config and write access to the log. Use an absolute path for `MESSAGE_LOG_FILE` if you enable it.
+
 ## OpenBSD
 
 The rc.d script is `packaging/openbsd/ammb`. It starts the same `run_bridge.py` in the background and sends logs to syslog at `daemon.info`. `rcctl stop ammb` sends `SIGTERM`.
@@ -195,7 +238,7 @@ Read logs with `tail -f /var/log/daemon`. Set `MESSAGE_LOG_FILE` to an absolute 
 - To update, pull the latest code, reinstall requirements if needed, and restart the service.
 
 ## Troubleshooting
-- **Serial port access denied:** Ensure no other process is using the port. On Linux the service user belongs to `dialout`. On FreeBSD and OpenBSD it belongs to `dialer`, and the configured path is a callout device (`/dev/cuaU*` or FreeBSD `/dev/cuau*`).
+- **Serial port access denied.** Ensure no other process is using the port. On Linux the service user belongs to `dialout`. On FreeBSD and OpenBSD it belongs to `dialer` and uses a callout node (`/dev/cuaU*` or FreeBSD `/dev/cuau*`). On NetBSD use a `/dev/dty*` callout node and grant `dialer` read/write access as shown above.
 - **No messages/events:** Check device connection and config. Enable debug logging for more details.
 - **API 401:** An `API_TOKEN` is configured. Send `Authorization: Bearer <token>` or `X-API-Token`.
 

@@ -6,7 +6,7 @@
 
 This bridge enables interoperability, allowing messages, sensor data (with appropriate translation), and potentially other information to flow between Meshtastic and devices connected via Serial (like MeshCore) or platforms integrated with MQTT.
 
-It runs on Linux, Windows, FreeBSD, and OpenBSD, including Raspberry Pi 3, Pi 4, and Pi 5. Serial device names and the service manager differ by system. See [DEPLOYMENT.md](DEPLOYMENT.md).
+It runs on Linux, Windows, FreeBSD, NetBSD, and OpenBSD. Linux support includes Raspberry Pi 3, Pi 4, and Pi 5. Serial device names and the service manager differ by system. See [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ---
 

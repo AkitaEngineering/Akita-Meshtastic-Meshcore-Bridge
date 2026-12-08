@@ -1,8 +1,11 @@
 # Changelog - Major Enhancements
 
-**Last Updated: December 6, 2026**
+**Last Updated: December 7, 2026**
 
 ## Unreleased
+
+### December 7, 2026
+- Added NetBSD deployment support, including an rc.d service in the wheel and preflight hints for `/dev/dtyU*`, `/dev/dty00`, and `dialer` permissions.
 
 ### December 6, 2026
 - Added FreeBSD and OpenBSD service scripts, serial device names, and preflight hints. The callout devices are `/dev/cuaU*` on both, plus `/dev/cuau*` for FreeBSD UARTs. The serial group is `dialer`.

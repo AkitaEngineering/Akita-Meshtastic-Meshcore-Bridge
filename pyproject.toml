@@ -19,6 +19,7 @@ classifiers = [
     "Environment :: Console",
     "Operating System :: OS Independent",
     "Operating System :: POSIX :: BSD :: FreeBSD",
+    "Operating System :: POSIX :: BSD :: NetBSD",
     "Operating System :: POSIX :: BSD :: OpenBSD",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.10",
@@ -54,6 +55,7 @@ py-modules = [
     "packaging/ammb.service",
 ]
 "share/akita-mesh-bridge/freebsd" = ["packaging/freebsd/ammb"]
+"share/akita-mesh-bridge/netbsd" = ["packaging/netbsd/ammb"]
 "share/akita-mesh-bridge/openbsd" = ["packaging/openbsd/ammb"]
 
 [project.scripts]

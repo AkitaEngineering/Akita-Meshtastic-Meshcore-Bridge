@@ -1,0 +1,46 @@
+#!/bin/sh
+# NetBSD rc.d script for the Akita Meshtastic Meshcore Bridge.
+# Install in /etc/rc.d, set ammb=YES in /etc/rc.conf, and run service ammb start.
+# Requires pkgsrc daemonize and a log file writable by ammb_user.
+
+# PROVIDE: ammb
+# REQUIRE: DAEMON
+# KEYWORD: shutdown
+
+. /etc/rc.subr
+
+name=ammb
+rcvar=$name
+load_rc_config "$name"
+
+: "${ammb:=NO}"
+: "${ammb_user:=ammb}"
+: "${ammb_chdir:=/usr/pkg/ammb}"
+: "${ammb_config:=/usr/pkg/etc/ammb/config.ini}"
+: "${ammb_python:=${ammb_chdir}/.venv/bin/python}"
+: "${ammb_logfile:=/var/log/ammb.log}"
+: "${ammb_daemonize:=/usr/pkg/sbin/daemonize}"
+
+command=$ammb_python
+pidfile="/var/run/${name}.pid"
+start_cmd=ammb_start
+
+ammb_start()
+{
+    if [ -n "$rc_pid" ]; then
+        warn "${name} is already running (pid $rc_pid)."
+        return 1
+    fi
+    if [ ! -r "$ammb_config" ] || [ ! -r "$ammb_chdir/run_bridge.py" ]; then
+        warn "Check that $ammb_config and $ammb_chdir/run_bridge.py are readable."
+        return 1
+    fi
+
+    echo "Starting ${name}."
+    # The lock stays with the bridge across exec, including during boot starts.
+    "$ammb_daemonize" -a -c "$ammb_chdir" -u "$ammb_user" \
+        -p "$pidfile" -l "${pidfile}.lock" -o "$ammb_logfile" -e "$ammb_logfile" \
+        "$command" "$ammb_chdir/run_bridge.py" --config "$ammb_config"
+}
+
+run_rc_command "$1"

@@ -8,7 +8,7 @@ This document describes the architecture and design of the Akita Meshtastic Mesh
 
 AMMB is a bidirectional bridge that connects Meshtastic LoRa mesh networks with external systems via Serial or MQTT. The bridge operates as a message relay, translating and forwarding messages between the two networks while maintaining connection health and providing monitoring capabilities.
 
-The same Python process runs on Linux, Windows, FreeBSD, and OpenBSD. Raspberry Pi 3, Pi 4, and Pi 5 use the Linux build. Serial device names depend on the host. See `DEPLOYMENT.md`.
+The same Python process runs on Linux, Windows, FreeBSD, NetBSD, and OpenBSD. Raspberry Pi 3, Pi 4, and Pi 5 use the Linux build. Serial device names depend on the host. See `DEPLOYMENT.md`.
 
 The project currently exposes three operator-facing runtime modes:
 

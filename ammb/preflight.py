@@ -590,6 +590,12 @@ def _missing_serial_node_action() -> str:
             "Connect the radio and use the callout device /dev/cuaU*. "
             "The node appears when ucom attaches."
         )
+    if system == "netbsd":
+        return (
+            "Use /dev/dtyU* for USB serial or /dev/dty00 for com0 on amd64. "
+            "Check dmesg for the unit number. If the node "
+            "is missing, run MAKEDEV in /dev (for example, ./MAKEDEV ucom0)."
+        )
     return (
         "Connect the device, update the port, or start after udev "
         "creates it."
@@ -608,6 +614,11 @@ def _serial_permission_action() -> str:
         return (
             "Add the user to the dialer group so it can open /dev/cuaU* "
             "callout devices."
+        )
+    if system == "netbsd":
+        return (
+            "Add the user to dialer and give that group read/write access "
+            "to the configured callout node (chgrp dialer and chmod 0660)."
         )
     return (
         "Add the user to the dialout group "
