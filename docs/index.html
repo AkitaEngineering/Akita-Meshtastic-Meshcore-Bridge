@@ -91,8 +91,8 @@
         <span>AMMB<small>Akita Mesh Bridge</small></span>
       </a>
       <nav class="site-nav" aria-label="Main">
-        <a href="#how-it-works">How it works</a>
-        <a href="#screenshots">Screenshots</a>
+        <a href="#how-it-works">Bridge</a>
+        <a href="#screenshots">Gallery</a>
         <a href="#setup">Setup</a>
       </nav>
       <a class="button button-outline header-source" href="https://github.com/AkitaEngineering/Akita-Meshtastic-Meshcore-Bridge">GitHub <span aria-hidden="true">↗</span></a>
@@ -103,15 +103,12 @@
     <section class="hero" aria-labelledby="headline">
       <div class="wrap">
         <div class="hero-content">
-          <div>
-            <p class="eyebrow">Open-source LoRa bridge</p>
-            <h1 id="headline">Meshtastic <span class="hero-target"><span class="hero-arrow" aria-hidden="true">↔</span><span class="sr-only">to</span> MeshCore</span></h1>
-          </div>
+          <h1 id="headline">Meshtastic <span class="hero-target"><span class="hero-arrow" aria-hidden="true">↔</span><span class="sr-only">to</span> MeshCore</span></h1>
           <div>
             <p class="hero-lede">The Akita Meshtastic MeshCore Bridge (AMMB) relays messages in both directions between a Meshtastic LoRa network and a MeshCore companion radio or MQTT broker.</p>
             <div class="hero-actions">
               <a class="button button-primary" href="#setup">Get started <span aria-hidden="true">→</span></a>
-              <a class="button button-outline" href="#screenshots">See screenshots</a>
+              <a class="button button-outline" href="#screenshots">See dashboard</a>
             </div>
           </div>
         </div>
@@ -152,7 +149,6 @@
 
     <section class="wrap section" id="how-it-works" aria-labelledby="how-heading">
       <header class="section-heading">
-        <p class="eyebrow">How it works</p>
         <h2 id="how-heading">Connect the radios you use.</h2>
         <p>Plug a Meshtastic radio into your host and choose the connection on the other side. AMMB forwards messages through that connection and reports the health of both links.</p>
       </header>
@@ -178,10 +174,7 @@
     <section class="screens-section" id="screenshots" aria-labelledby="screens-heading">
       <div class="wrap section">
         <header class="section-heading split-heading">
-          <div>
-            <p class="eyebrow">Screenshots</p>
-            <h2 id="screens-heading">Inside the command center.</h2>
-          </div>
+          <h2 id="screens-heading">Inside the command center.</h2>
           <p>These screenshots show the real terminal interface with sample bridge activity. Open either image to see the logs and configuration at full size.</p>
         </header>
         <div class="screenshot-grid">
@@ -206,7 +199,6 @@
     <section class="wrap section setup-grid" id="setup" aria-labelledby="setup-heading">
       <div>
         <header class="section-heading">
-          <p class="eyebrow">Set up the bridge</p>
           <h2 id="setup-heading">Start with preflight.</h2>
           <p>You’ll need Python 3.10 or newer, a Meshtastic radio connected to your host over serial, and either a MeshCore companion radio or access to an MQTT broker.</p>
         </header>
@@ -235,7 +227,6 @@ python run_bridge_tui.py</code></pre>
     <section class="faq-section" aria-labelledby="faq-heading">
       <div class="wrap section faq-grid">
         <header class="section-heading">
-          <p class="eyebrow">Questions</p>
           <h2 id="faq-heading">Before you deploy.</h2>
         </header>
         <div class="faq-items">

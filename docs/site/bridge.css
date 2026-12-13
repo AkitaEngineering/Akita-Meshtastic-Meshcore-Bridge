@@ -142,7 +142,6 @@ section[id] { scroll-margin-top: 22px; }
   background: radial-gradient(ellipse at 68% 8%, #4d2a47, transparent 65%), var(--plum);
 }
 .hero > .wrap { padding-block: clamp(44px, 6vw, 83px) clamp(36px, 4.4vw, 62px); }
-.hero .eyebrow { color: var(--amber); }
 .hero-content {
   display: grid;
   grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr);
@@ -151,7 +150,6 @@ section[id] { scroll-margin-top: 22px; }
   margin-bottom: 35px;
 }
 .hero h1 {
-  margin-top: 12px;
   font: 700 clamp(2.8rem, 5.85vw, 5.5rem)/.97 var(--display);
   letter-spacing: -.042em;
 }
@@ -301,13 +299,12 @@ section[id] { scroll-margin-top: 22px; }
 .platform-inner a, .text-link { font-weight: 600; }
 .platform-inner a:hover, .text-link:hover { color: var(--wine); }
 
-.section-heading .eyebrow { margin-bottom: 9px; }
 .section-heading h2 {
   max-width: 19ch;
   font: 700 clamp(2.35rem, 4.65vw, 4rem)/.99 var(--display);
   letter-spacing: -.025em;
 }
-.section-heading p:not(.eyebrow) {
+.section-heading p {
   max-width: 58ch;
   margin-top: 14px;
   color: var(--muted);
