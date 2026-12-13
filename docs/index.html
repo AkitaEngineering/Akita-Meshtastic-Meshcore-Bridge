@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Akita Meshtastic MeshCore Bridge | Open-Source LoRa Bridge</title>
+  <meta name="description" content="Bridge Meshtastic and MeshCore with AMMB, a free, open-source LoRa messaging relay with USB serial, MQTT, and a live terminal dashboard.">
+  <meta name="keywords" content="Meshtastic MeshCore bridge, AMMB, LoRa mesh networking, MeshCore Companion, MeshCore Observer MQTT, Raspberry Pi">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <meta name="theme-color" content="#231526">
+  <link rel="canonical" href="https://akitaengineering.github.io/Akita-Meshtastic-Meshcore-Bridge/">
+  <link rel="alternate" type="text/plain" href="llms.txt" title="AMMB project summary">
+  <link rel="icon" type="image/png" sizes="64x64" href="images/mesh-bridge-icon.png">
+  <link rel="icon" type="image/svg+xml" sizes="any" href="images/mesh-bridge-logo.svg">
+  <link rel="preload" href="site/fonts/fira-sans-condensed-bold.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="site/fonts/fira-sans-regular.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="site/bridge.css">
+  <script src="site/bridge.js" defer></script>
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Akita Meshtastic MeshCore Bridge">
+  <meta property="og:title" content="Akita Meshtastic MeshCore Bridge">
+  <meta property="og:description" content="Relay LoRa messages between Meshtastic and MeshCore over USB serial or integrate with MQTT. Free, open-source software from Akita Engineering.">
+  <meta property="og:url" content="https://akitaengineering.github.io/Akita-Meshtastic-Meshcore-Bridge/">
+  <meta property="og:image" content="https://akitaengineering.github.io/Akita-Meshtastic-Meshcore-Bridge/images/mesh-bridge-share.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Akita Meshtastic MeshCore Bridge with the serial command center showing sample bridge activity">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Akita Meshtastic MeshCore Bridge">
+  <meta name="twitter:description" content="An open-source LoRa messaging bridge for Meshtastic, MeshCore Companion USB, and MeshCore Observer MQTT.">
+  <meta name="twitter:image" content="https://akitaengineering.github.io/Akita-Meshtastic-Meshcore-Bridge/images/mesh-bridge-share.jpg">
+  <meta name="twitter:image:alt" content="Akita Meshtastic MeshCore Bridge with the serial command center showing sample bridge activity">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "@id": "https://akitaengineering.github.io/Akita-Meshtastic-Meshcore-Bridge/#website",
+        "url": "https://akitaengineering.github.io/Akita-Meshtastic-Meshcore-Bridge/",
+        "name": "Akita Meshtastic MeshCore Bridge",
+        "inLanguage": "en",
+        "publisher": { "@id": "https://akitalabs.ca/#organization" }
+      },
+      {
+        "@type": "SoftwareApplication",
+        "@id": "https://akitaengineering.github.io/Akita-Meshtastic-Meshcore-Bridge/#software",
+        "name": "Akita Meshtastic MeshCore Bridge",
+        "alternateName": "AMMB",
+        "url": "https://akitaengineering.github.io/Akita-Meshtastic-Meshcore-Bridge/",
+        "description": "An open-source Python bridge that forwards messages between a Meshtastic LoRa network and a MeshCore companion radio over USB serial or an external MQTT broker.",
+        "applicationCategory": "UtilitiesApplication",
+        "operatingSystem": "Linux, Windows, FreeBSD, NetBSD, OpenBSD",
+        "author": { "@type": "Organization", "name": "Akita Engineering" },
+        "downloadUrl": "https://github.com/AkitaEngineering/Akita-Meshtastic-Meshcore-Bridge/releases",
+        "license": "https://spdx.org/licenses/GPL-3.0-only.html",
+        "isAccessibleForFree": true,
+        "offers": { "@type": "Offer", "price": 0, "priceCurrency": "CAD" },
+        "keywords": "Meshtastic, MeshCore, LoRa mesh networking, USB serial, MQTT, Raspberry Pi",
+        "screenshot": [
+          "https://akitaengineering.github.io/Akita-Meshtastic-Meshcore-Bridge/images/command-center.png",
+          "https://akitaengineering.github.io/Akita-Meshtastic-Meshcore-Bridge/images/command-center-mqtt.png"
+        ]
+      },
+      {
+        "@type": "Organization",
+        "@id": "https://akitalabs.ca/#organization",
+        "name": "Akita Labs Inc.",
+        "url": "https://akitalabs.ca/",
+        "email": "info@akitalabs.ca",
+        "address": {
+          "@type": "PostalAddress",
+          "streetAddress": "4551 Zimmerman Ave",
+          "addressLocality": "Niagara Falls",
+          "addressRegion": "ON",
+          "addressCountry": "CA"
+        }
+      }
+    ]
+  }
+  </script>
+</head>
+<body id="top">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="#top">
+        <img src="images/mesh-bridge-logo.svg" alt="" width="42" height="42">
+        <span>AMMB<small>Akita Mesh Bridge</small></span>
+      </a>
+      <nav class="site-nav" aria-label="Main">
+        <a href="#how-it-works">How it works</a>
+        <a href="#screenshots">Screenshots</a>
+        <a href="#setup">Setup</a>
+      </nav>
+      <a class="button button-outline header-source" href="https://github.com/AkitaEngineering/Akita-Meshtastic-Meshcore-Bridge">GitHub <span aria-hidden="true">↗</span></a>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="headline">
+      <div class="wrap">
+        <div class="hero-content">
+          <div>
+            <p class="eyebrow">Open-source LoRa bridge</p>
+            <h1 id="headline">Meshtastic <span class="hero-target"><span class="hero-arrow" aria-hidden="true">↔</span><span class="sr-only">to</span> MeshCore</span></h1>
+          </div>
+          <div>
+            <p class="hero-lede">The Akita Meshtastic MeshCore Bridge (AMMB) relays messages in both directions between a Meshtastic LoRa network and a MeshCore companion radio or MQTT broker.</p>
+            <div class="hero-actions">
+              <a class="button button-primary" href="#setup">Get started <span aria-hidden="true">→</span></a>
+              <a class="button button-outline" href="#screenshots">See screenshots</a>
+            </div>
+          </div>
+        </div>
+
+        <figure class="topology" aria-labelledby="topology-title" aria-describedby="topology-description">
+          <figcaption class="topology-heading">
+            <span class="eyebrow" id="topology-title">Message routing</span>
+            <span class="topology-key"><span aria-hidden="true"></span> Two-way relay</span>
+          </figcaption>
+          <div class="topology-plot" aria-hidden="true">
+            <img class="terrain" src="images/routing-terrain.webp" alt="" width="1800" height="600" fetchpriority="high">
+            <div class="route-node"><strong>Meshtastic</strong><small>Radio · USB serial</small></div>
+            <span class="route-serial"><span class="route-arrow">↔</span></span>
+            <div class="route-node route-bridge">
+              <img src="images/mesh-bridge-logo.svg" alt="" width="34" height="34">
+              <div><strong>AMMB</strong><small>Bridge host</small></div>
+            </div>
+            <div class="route-branches">
+              <span class="route-companion"><span class="route-arrow">↔</span></span>
+              <span class="route-mqtt"><span class="route-arrow">↔</span></span>
+            </div>
+            <div class="route-destinations">
+              <div class="route-node"><strong>MeshCore</strong><small>Companion USB</small></div>
+              <div class="route-node route-broker"><strong>MQTT</strong><small>Broker</small></div>
+            </div>
+          </div>
+          <p class="topology-caption" id="topology-description">Connect a Meshtastic radio to AMMB over USB serial. On the other side, choose a <strong>MeshCore companion radio</strong> or an <strong>MQTT broker</strong>.</p>
+        </figure>
+      </div>
+    </section>
+
+    <div class="platform-band">
+      <div class="wrap platform-inner">
+        <p><span class="eyebrow">Runs on</span> Raspberry Pi 3, 4 &amp; 5 · Linux · Windows · FreeBSD · NetBSD · OpenBSD</p>
+        <a href="https://github.com/AkitaEngineering/Akita-Meshtastic-Meshcore-Bridge/blob/main/LICENSE">GPL-3.0 license <span aria-hidden="true">↗</span></a>
+      </div>
+    </div>
+
+    <section class="wrap section" id="how-it-works" aria-labelledby="how-heading">
+      <header class="section-heading">
+        <p class="eyebrow">How it works</p>
+        <h2 id="how-heading">Connect the radios you use.</h2>
+        <p>Plug a Meshtastic radio into your host and choose the connection on the other side. AMMB forwards messages through that connection and reports the health of both links.</p>
+      </header>
+      <div class="feature-grid">
+        <article class="feature">
+          <span class="feature-icon" aria-hidden="true">↔</span>
+          <h3>MeshCore Companion USB</h3>
+          <p>Connect a MeshCore companion radio over serial and relay text between configured Meshtastic and MeshCore channels. AMMB also decodes companion events such as device information, contact sync, and adverts.</p>
+        </article>
+        <article class="feature">
+          <span class="feature-icon" aria-hidden="true">⌁</span>
+          <h3>MQTT and MeshCore Observer</h3>
+          <p>Exchange messages with MQTT clients or receive LetsMesh <code>PACKET</code> JSON from MeshCore Observer. An observer uplink receives RF traffic. MQTT downlink to LoRa requires an RF transmitter that handles the outgoing payload.</p>
+        </article>
+        <article class="feature">
+          <span class="feature-icon" aria-hidden="true"><span class="feature-terminal">&gt;_</span></span>
+          <h3>Terminal and REST monitoring</h3>
+          <p>Watch queue depth, connection health, message counts, and logs in the command center. For unattended operation, run the bridge headlessly and enable the optional REST API for health and metrics.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="screens-section" id="screenshots" aria-labelledby="screens-heading">
+      <div class="wrap section">
+        <header class="section-heading split-heading">
+          <div>
+            <p class="eyebrow">Screenshots</p>
+            <h2 id="screens-heading">Inside the command center.</h2>
+          </div>
+          <p>These screenshots show the real terminal interface with sample bridge activity. Open either image to see the logs and configuration at full size.</p>
+        </header>
+        <div class="screenshot-grid">
+          <figure class="screenshot">
+            <a class="screenshot-link" href="images/command-center.png" aria-label="View MeshCore Companion USB screenshot">
+              <img src="images/command-center.png" width="1760" height="1273" loading="lazy" decoding="async" alt="AMMB command center in serial mode showing a healthy MeshCore companion connection, message-flow counts, and the log tail">
+              <span class="expand-icon" aria-hidden="true">↗</span>
+            </a>
+            <figcaption><h3>MeshCore Companion USB</h3><p>Channel forwarding and companion-radio events.</p></figcaption>
+          </figure>
+          <figure class="screenshot">
+            <a class="screenshot-link" href="images/command-center-mqtt.png" aria-label="View MeshCore Observer MQTT screenshot">
+              <img src="images/command-center-mqtt.png" width="1760" height="1273" loading="lazy" decoding="async" alt="AMMB command center in MQTT mode showing broker connectivity, observer packet activity, and messages received and sent">
+              <span class="expand-icon" aria-hidden="true">↗</span>
+            </a>
+            <figcaption><h3>MeshCore Observer MQTT</h3><p>Broker health, observer packets, and publish activity.</p></figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap section setup-grid" id="setup" aria-labelledby="setup-heading">
+      <div>
+        <header class="section-heading">
+          <p class="eyebrow">Set up the bridge</p>
+          <h2 id="setup-heading">Start with preflight.</h2>
+          <p>You’ll need Python 3.10 or newer, a Meshtastic radio connected to your host over serial, and either a MeshCore companion radio or access to an MQTT broker.</p>
+        </header>
+        <ol class="setup-details">
+          <li>Clone the repository and install the dependencies in a virtual environment.</li>
+          <li>Copy the example configuration and set the Meshtastic port. Choose <code>serial</code> with <code>companion_radio</code> for MeshCore USB, or choose <code>mqtt</code> and set your broker and topics.</li>
+          <li>Run preflight to inspect the configuration and connection diagnostics. Launch the command center, or use <code>python run_bridge.py</code> for headless operation.</li>
+        </ol>
+        <a class="text-link" href="https://github.com/AkitaEngineering/Akita-Meshtastic-Meshcore-Bridge/blob/main/DEPLOYMENT.md">Deployment guide for each platform <span aria-hidden="true">↗</span></a>
+      </div>
+      <div class="code-panel">
+        <header><h3>Quick start on Linux and BSD</h3><button class="copy-button" type="button" hidden>Copy</button></header>
+        <pre id="setup-commands"><code>git clone https://github.com/AkitaEngineering/Akita-Meshtastic-Meshcore-Bridge.git
+cd Akita-Meshtastic-Meshcore-Bridge
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt
+cp examples/config.ini.example config.ini
+<span class="code-comment"># Edit config.ini with your ports or broker settings.</span>
+python run_bridge_tui.py --check
+python run_bridge_tui.py</code></pre>
+        <p class="copy-status" role="status"></p>
+      </div>
+    </section>
+
+    <section class="faq-section" aria-labelledby="faq-heading">
+      <div class="wrap section faq-grid">
+        <header class="section-heading">
+          <p class="eyebrow">Questions</p>
+          <h2 id="faq-heading">Before you deploy.</h2>
+        </header>
+        <div class="faq-items">
+          <details>
+            <summary>Can Meshtastic and MeshCore exchange messages?</summary>
+            <p>Yes. AMMB relays supported text messages between the Meshtastic radio and a MeshCore companion radio attached to the same host. Set the channel indices if you want to limit forwarding to a specific channel on either network.</p>
+          </details>
+          <details>
+            <summary>Do I need to run an MQTT broker?</summary>
+            <p>Only for MQTT mode. A USB serial connection to a MeshCore companion radio works without a broker.</p>
+          </details>
+          <details>
+            <summary>Can I run the bridge on a Raspberry Pi?</summary>
+            <p>Yes. Raspberry Pi 3, 4, and 5 use the Linux build. The <a href="https://github.com/AkitaEngineering/Akita-Meshtastic-Meshcore-Bridge/blob/main/DEPLOYMENT.md">deployment guide</a> includes serial device naming, permissions, and service setup.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-main">
+      <div>
+        <a class="brand footer-brand" href="#top">
+          <img src="images/mesh-bridge-logo.svg" alt="" width="42" height="42" loading="lazy">
+          <span>AMMB<small>Akita Mesh Bridge</small></span>
+        </a>
+        <p>Developed by Akita Engineering.</p>
+      </div>
+      <nav class="footer-nav" aria-label="Project resources">
+        <h2>Project resources</h2>
+        <a href="https://github.com/AkitaEngineering/Akita-Meshtastic-Meshcore-Bridge/releases">Releases</a>
+        <a href="https://github.com/AkitaEngineering/Akita-Meshtastic-Meshcore-Bridge/blob/main/docs/configuration.md">Configuration</a>
+        <a href="https://github.com/AkitaEngineering/Akita-Meshtastic-Meshcore-Bridge/blob/main/docs/api.md">REST API</a>
+        <a href="https://github.com/AkitaEngineering/Akita-Meshtastic-Meshcore-Bridge/issues">Issue tracker</a>
+      </nav>
+      <div class="footer-contact">
+        <h2><a href="https://akitalabs.ca/">Akita Labs Inc.</a></h2>
+        <address>4551 Zimmerman Ave<br>Niagara Falls, ON, Canada</address>
+        <a href="mailto:info@akitalabs.ca">info@akitalabs.ca</a>
+      </div>
+    </div>
+  </footer>
+
+  <dialog class="screenshot-dialog" aria-label="Command center screenshot">
+    <form method="dialog">
+      <a class="dialog-original">Open original</a>
+      <button class="button dialog-close" autofocus>Close <span aria-hidden="true">×</span></button>
+    </form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

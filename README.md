@@ -131,6 +131,14 @@ Example:
 - [Deployment](DEPLOYMENT.md)
 - [Changelog](CHANGELOG.md)
 
+## Project Website
+
+The [AMMB project site](https://akitaengineering.github.io/Akita-Meshtastic-Meshcore-Bridge/) lives in `docs/`. It includes a bridge overview, command-center screenshots, and a quick start.
+
+GitHub Pages publishes from the `/docs` folder on `main`. Preview it locally with `python -m http.server 8000 --directory docs`, then open `http://localhost:8000/`.
+
+The site metadata and sitemap use the repository’s default GitHub Pages URL. If the site moves, update the URLs in `docs/index.html`, `docs/sitemap.xml`, `docs/robots.txt`, and `docs/llms.txt`. Crawlers read `robots.txt` from the hostname root. For the default project path, use the host’s root crawler rules and submit the project’s `sitemap.xml` by its full URL.
+
 ## Maintainer / Contact
 This project is maintained by **Akita Engineering**.  
 

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" fill="none">
+  <title>AMMB bridge logo</title>
+  <rect x="2" y="2" width="92" height="92" rx="22" fill="#352039" stroke="#8B6685" stroke-width="3"/>
+  <path d="M22 61h52M27 61l17-28a4.7 4.7 0 0 1 8 0l17 28" stroke="#FFD179" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M30 74h36" stroke="#906785" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="21" cy="61" r="7" fill="#352039" stroke="#FFE8B5" stroke-width="4"/>
+  <circle cx="75" cy="61" r="7" fill="#352039" stroke="#FFE8B5" stroke-width="4"/>
+  <circle cx="48" cy="29" r="6" fill="#FFE8B5"/>
+</svg>

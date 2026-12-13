@@ -1,0 +1,25 @@
+# Akita Meshtastic MeshCore Bridge (AMMB)
+
+> AMMB is a GPL-3.0 Python application from Akita Engineering that relays messages in both directions between a Meshtastic LoRa network and a MeshCore companion radio over USB serial or an MQTT broker.
+
+The Meshtastic side uses a radio connected to the host over serial. For the MeshCore companion route, select the serial transport with the companion_radio protocol. MQTT mode can ingest LetsMesh PACKET JSON published by MeshCore Observer firmware and publish MeshCore GRP_TXT packets for MQTT clients. An observer's RF-to-MQTT uplink does not transmit bridge output onto LoRa.
+
+AMMB requires Python 3.10 or newer and supports Linux, Windows, FreeBSD, NetBSD, and OpenBSD. Linux support includes Raspberry Pi 3, 4, and 5. It offers a terminal command center and an optional monitoring REST API.
+
+## Project
+
+- [Project website](https://akitaengineering.github.io/Akita-Meshtastic-Meshcore-Bridge/): Overview, screenshots, setup, and common questions.
+- [Source repository](https://github.com/AkitaEngineering/Akita-Meshtastic-Meshcore-Bridge): Source code, license, and installation overview.
+- [Releases](https://github.com/AkitaEngineering/Akita-Meshtastic-Meshcore-Bridge/releases): Version history and release downloads.
+
+## Documentation
+
+- [Deployment](https://github.com/AkitaEngineering/Akita-Meshtastic-Meshcore-Bridge/blob/main/DEPLOYMENT.md): Platform setup, serial device names, and service managers.
+- [Configuration](https://github.com/AkitaEngineering/Akita-Meshtastic-Meshcore-Bridge/blob/main/docs/configuration.md): MeshCore Companion USB, MQTT settings, and channel mapping.
+- [Usage](https://github.com/AkitaEngineering/Akita-Meshtastic-Meshcore-Bridge/blob/main/docs/usage.md): Preflight, command center, and headless modes.
+- [REST API](https://github.com/AkitaEngineering/Akita-Meshtastic-Meshcore-Bridge/blob/main/docs/api.md): Health, metrics, status, and control endpoints.
+- [Architecture](https://github.com/AkitaEngineering/Akita-Meshtastic-Meshcore-Bridge/blob/main/docs/architecture.md): Runtime modes, protocol handlers, and message flow.
+
+## Contact
+
+- [Akita Labs Inc.](https://akitalabs.ca/): 4551 Zimmerman Ave, Niagara Falls, ON, Canada. Email info@akitalabs.ca.
