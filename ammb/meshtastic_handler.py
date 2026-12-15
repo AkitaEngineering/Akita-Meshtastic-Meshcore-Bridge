@@ -19,6 +19,8 @@ from .health import HealthStatus, get_health_monitor
 from .metrics import get_metrics
 from .message_logger import get_message_logger
 from .rate_limiter import limiter_from_config
+from .route_verification import TO_EXTERNAL, TO_MESHTASTIC
+from .routing import RoutingActivity
 from .validator import MessageValidator
 
 
@@ -43,12 +45,15 @@ class MeshtasticHandler:
         to_external_queue: Queue,
         from_external_queue: Queue,
         shutdown_event: threading.Event,
+        *,
+        routing_activity: Optional[RoutingActivity] = None,
     ):
         self.logger = logging.getLogger(__name__)
         self.config = config
         self.to_external_queue = to_external_queue
         self.to_meshtastic_queue = from_external_queue
         self.shutdown_event = shutdown_event
+        self.routing_activity = routing_activity or RoutingActivity()
 
         self.interface: Optional[
             meshtastic.serial_interface.SerialInterface
@@ -88,6 +93,7 @@ class MeshtasticHandler:
                     self.config.meshtastic_port
                 )
 
+                self._remember_channel_names(self.interface)
                 my_info = self.interface.getMyNodeInfo()
                 retry_count = 0
                 while (
@@ -230,6 +236,17 @@ class MeshtasticHandler:
             return float(delay)
         return float(self.RECONNECT_DELAY_S)
 
+    def _remember_channel_names(self, interface: Any) -> None:
+        local_node = getattr(interface, "localNode", None)
+        channels = getattr(local_node, "channels", None)
+        names: dict[int, str] = {}
+        for channel in channels or ():
+            index = getattr(channel, "index", None)
+            name = getattr(getattr(channel, "settings", None), "name", None)
+            if isinstance(index, int) and isinstance(name, str) and name.strip():
+                names[index] = " ".join(name.split())
+        self.routing_activity.set_meshtastic_channels(names)
+
     def _resolve_sender_display_name(
         self,
         interface: Any,
@@ -302,6 +319,18 @@ class MeshtasticHandler:
                 return
 
             portnum_str = str(portnum) if portnum else "UNKNOWN"
+            if isinstance(sender_id_num, int):
+                if portnum_str == "NODEINFO_APP":
+                    self.routing_activity.observe_node(
+                        "Meshtastic", sender_id_hex,
+                        name=sender_display_name, advert_at=time.time(),
+                    )
+                elif portnum_str == "TEXT_MESSAGE_APP" and payload_bytes:
+                    self.routing_activity.observe_node(
+                        "Meshtastic", sender_id_hex,
+                        name=sender_display_name, message=True,
+                    )
+
             translated_payload = None
             message_type = "meshtastic_message"
 
@@ -334,6 +363,8 @@ class MeshtasticHandler:
                 return
 
             if translated_payload is not None:
+                channel = packet.get("channel", 0) or 0
+                self.routing_activity.verification.receive(TO_EXTERNAL, translated_payload, channel)
                 external_message = {
                     "type": message_type,
                     "sender_meshtastic_id": sender_id_hex,
@@ -342,7 +373,7 @@ class MeshtasticHandler:
                     "timestamp_rx": time.time(),
                     "rx_rssi": packet.get("rxRssi"),
                     "rx_snr": packet.get("rxSnr"),
-                    "channel_index": packet.get("channel", 0) or 0,
+                    "channel_index": channel,
                 }
                 if sender_display_name is not None:
                     external_message["sender_display_name"] = sender_display_name
@@ -370,6 +401,9 @@ class MeshtasticHandler:
                 except Full:
                     self.logger.warning("External handler send queue is full.")
                     self.metrics.record_dropped("meshtastic")
+                    self.routing_activity.record_issue(
+                        TO_EXTERNAL, "Dropped", "External send queue full", text=translated_payload,
+                    )
                 except Exception as e:
                     self.logger.error(
                         "Error processing incoming Meshtastic packet: %s",
@@ -391,17 +425,25 @@ class MeshtasticHandler:
             self.logger.warning(
                 "Meshtastic link dropped; message queued for retry."
             )
+            self.routing_activity.record_issue(
+                TO_MESHTASTIC, "Retrying", "Meshtastic link dropped", text=item.get("text"),
+            )
         except Full:
             self.logger.warning(
                 "Meshtastic queue full; dropping deferred message."
             )
             self.metrics.record_dropped("meshtastic")
+            self.routing_activity.record_issue(
+                TO_MESHTASTIC, "Dropped", "Meshtastic retry queue full", text=item.get("text"),
+            )
         self.shutdown_event.wait(self._reconnect_delay())
 
     def _meshtastic_sender_loop(self):
         self.logger.info("Meshtastic sender loop started.")
         while not self.shutdown_event.is_set():
             if not self._is_connected.is_set():
+                if not self.to_meshtastic_queue.empty():
+                    self.routing_activity.record_issue(TO_MESHTASTIC, "Waiting", "Meshtastic disconnected")
                 self.logger.warning(
                     "Meshtastic disconnected. Attempting reconnect..."
                 )
@@ -441,6 +483,9 @@ class MeshtasticHandler:
                         error_msg,
                     )
                     self.metrics.record_error("meshtastic")
+                    self.routing_activity.record_issue(
+                        TO_MESHTASTIC, "Skipped", "Invalid Meshtastic message", text=item.get("text"),
+                    )
                     continue
 
                 # Check rate limit
@@ -450,6 +495,9 @@ class MeshtasticHandler:
                     )
                     self.metrics.record_rate_limit_violation(
                         "meshtastic_sender"
+                    )
+                    self.routing_activity.record_issue(
+                        TO_MESHTASTIC, "Skipped", "Meshtastic send rate limit", text=item.get("text"),
                     )
                     continue
 
@@ -500,6 +548,9 @@ class MeshtasticHandler:
                                 channelIndex=channel_index,
                                 wantAck=want_ack,
                             )
+                            self.routing_activity.record_forward(
+                                TO_MESHTASTIC, text=text_to_send, channel=channel_index,
+                            )
                             payload_size = len(text_to_send.encode("utf-8"))
                             self.metrics.record_meshtastic_sent(payload_size)
                             get_message_logger().log_message(
@@ -517,6 +568,10 @@ class MeshtasticHandler:
                             )
                             if "Not connected" in str(e):
                                 defer = True
+                            else:
+                                self.routing_activity.record_issue(
+                                    TO_MESHTASTIC, "Dropped", "Meshtastic send failed", text=text_to_send,
+                                )
                     else:
                         defer = True
             except Exception as e:

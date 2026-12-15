@@ -8,6 +8,7 @@ from ammb.preflight import (
     format_preflight_report,
     run_preflight,
 )
+from tests.conftest import make_bridge_config
 
 
 def _write_config(path: Path, body: str) -> Path:
@@ -17,6 +18,22 @@ def _write_config(path: Path, body: str) -> Path:
 
 def _fake_importer(_module_name):
     return object()
+
+
+def test_preflight_shows_effective_routes_for_each_transport():
+    config = make_bridge_config(meshtastic_channel_index=1, meshcore_channel_index=2)
+
+    def route(**overrides):
+        return dict(build_config_summary(config._replace(**overrides)))["Effective route"]
+
+    assert route() == "Meshtastic ch 1 ↔ MeshCore ch 2"
+    assert route(meshcore_channel_index=None) == "Meshtastic ↔ MeshCore (keep channel indexes)"
+    assert "serial JSON ch 2 → Meshtastic ch 1" in route(serial_protocol="json_newline")
+    assert "filtered (raw input uses ch 0)" in route(serial_protocol="raw_serial")
+    mqtt_route = route(external_transport="mqtt", mqtt_payload_format="observer")
+    assert "MQTT publish (observer)" in mqtt_route
+    assert "observer packets → Meshtastic ch 1" in mqtt_route
+    assert route(meshtastic_port="") == "Meshtastic disabled (no serial port)"
 
 
 def test_preflight_redacts_mqtt_password(tmp_path):

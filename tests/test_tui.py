@@ -1,10 +1,13 @@
 import threading
 import time
 from queue import Queue
+from xml.etree import ElementTree
 
 import pytest
 
 from ammb.config_handler import BridgeConfig
+from ammb.route_verification import TO_EXTERNAL, TO_MESHTASTIC
+from ammb.routing import RoutingActivity
 from ammb.tui import (
     BridgeController,
     BridgeDashboardApp,
@@ -55,6 +58,7 @@ class FakeBridge:
         self.shutdown_event = threading.Event()
         self.to_meshtastic_queue = Queue()
         self.to_external_queue = Queue()
+        self.routing_activity = RoutingActivity()
 
     def run(self):
         self.shutdown_event.wait(timeout=2)
@@ -189,3 +193,74 @@ def test_bridge_dashboard_app_mounts(monkeypatch):
     assert controller.snapshot().state == "running"
 
     controller.stop(wait=True)
+
+
+@pytest.mark.asyncio
+async def test_verify_route_records_both_operator_receipts():
+    from textual.widgets import Input
+
+    config = make_config(serial_protocol="companion_radio", meshtastic_channel_index=1, meshcore_channel_index=2)
+    bridge = FakeBridge(config)
+    controller = BridgeController(config, bridge_factory=lambda _: bridge)
+    app = BridgeDashboardApp(config=config, controller=controller, store=DashboardStore())
+    verification = bridge.routing_activity.verification
+
+    try:
+        async with app.run_test(size=(100, 35)) as pilot:
+            await pilot.press("v")
+            await pilot.click("#verify-start")
+            outbound, inbound = verification.snapshot().legs
+            receipt = app.query_one("#verify-receipt", Input)
+            assert receipt.disabled
+
+            verification.receive(TO_EXTERNAL, outbound.code, 1)
+            verification.handoff(TO_EXTERNAL, outbound.code, 2)
+            verification.receive(TO_MESHTASTIC, inbound.code, 2)
+            verification.handoff(TO_MESHTASTIC, inbound.code, 1)
+            app.screen.refresh_results()
+            assert not receipt.disabled
+            for leg in (outbound, inbound):
+                receipt.value = leg.code
+                receipt.focus()
+                await pilot.press("enter")
+            assert all(leg.confirmed_at for leg in verification.snapshot().legs)
+            screenshot = ElementTree.fromstring(app.export_screenshot())
+            rendered = " ".join(" ".join(screenshot.itertext()).split())
+            assert "Both directions confirmed" in rendered
+    finally:
+        controller.stop(wait=True)
+
+
+@pytest.mark.asyncio
+async def test_dashboard_renders_live_route_outcomes_and_nodes():
+    config = make_config(
+        serial_protocol="companion_radio", meshtastic_channel_index=1, meshcore_channel_index=2,
+    )
+    bridge = FakeBridge(config)
+    bridge.routing_activity.set_meshtastic_channels({1: "Field"})
+    bridge.routing_activity.record_forward(TO_EXTERNAL)
+    bridge.routing_activity.record_issue(TO_EXTERNAL, "Skipped", "Meshtastic channel mismatch")
+    bridge.routing_activity.observe_node("MeshCore", "ab" * 32, name="Relay", message=True)
+    store = DashboardStore()
+    controller = BridgeController(config, bridge_factory=lambda _: bridge)
+    app = BridgeDashboardApp(config=config, controller=controller, store=store)
+
+    try:
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            for widget in ("#start-button", "#stop-button", "#restart-button", "#reset-button"):
+                button = app.query_one(widget)
+                assert button.parent.region.contains_region(button.region)
+            screenshot = ElementTree.fromstring(app.export_screenshot())
+            rendered = " ".join(" ".join(screenshot.itertext()).split())
+            assert "Meshtastic ch 1 (Field) ↔ MeshCore ch 2" in rendered
+            assert "serial write completed" in rendered
+            assert "Meshtastic channel mismatch" in rendered
+            assert "Awaiting first forward" in rendered
+            await pilot.press("n")
+            screenshot = ElementTree.fromstring(app.export_screenshot())
+            rendered = " ".join(" ".join(screenshot.itertext()).split())
+            assert "Relay" in rendered
+            await pilot.press("escape")
+    finally:
+        controller.stop(wait=True)

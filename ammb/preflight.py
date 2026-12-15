@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Callable, Iterable, Sequence
 
 from .config_handler import BridgeConfig, load_config
+from .routing import describe_route
 
 
 DependencySpec = tuple[str, str]
@@ -93,6 +94,7 @@ def build_config_summary(config: BridgeConfig) -> list[tuple[str, str]]:
     rows = [
         ("Meshtastic port", config.meshtastic_port or "disabled"),
         ("External transport", config.external_transport),
+        ("Effective route", describe_route(config)),
         ("External network", config.external_network_id),
         ("Bridge node", config.bridge_node_id),
         ("Queue size", str(config.queue_size)),

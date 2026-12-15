@@ -6,8 +6,9 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from queue import Queue
 from typing import Callable, Deque, Optional, Protocol
@@ -20,14 +21,18 @@ from rich.table import Table
 from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import Container, Horizontal, Vertical
+from textual.containers import Container, Horizontal, Vertical, VerticalScroll
+from textual.screen import ModalScreen
 from textual.widgets import Button, Footer, Header, RichLog, Static
 
 from . import Bridge
 from .config_handler import BridgeConfig
 from .health import get_health_monitor
 from .metrics import get_metrics
+from .route_verification import TO_EXTERNAL, TO_MESHTASTIC
+from .routing import RoutingActivity, RoutingSnapshot, describe_route
 from .utils import setup_logging
+from .verify_route_screen import VerifyRouteScreen
 
 PALETTE = {
     "black": "#0b0b0b",
@@ -100,6 +105,7 @@ class BridgeSnapshot:
     uptime_seconds: float
     to_meshtastic_depth: int
     to_external_depth: int
+    routing: RoutingSnapshot = field(default_factory=RoutingSnapshot)
 
 
 class DashboardStore:
@@ -349,6 +355,13 @@ class BridgeController:
         self._emit_event("Metrics reset.", "info")
         return True, "Metrics reset."
 
+    def running_activity(self) -> RoutingActivity | None:
+        with self._lock:
+            if self._state != "running" or self._thread is None or not self._thread.is_alive():
+                return None
+            activity = getattr(self._bridge, "routing_activity", None)
+            return activity if isinstance(activity, RoutingActivity) else None
+
     def snapshot(self) -> BridgeSnapshot:
         """Return the current controller state for rendering."""
         with self._lock:
@@ -369,6 +382,7 @@ class BridgeController:
         if started_at and thread_alive:
             uptime_seconds = (datetime.now() - started_at).total_seconds()
 
+        activity = getattr(bridge, "routing_activity", None)
         return BridgeSnapshot(
             state=state,
             status_message=status_message,
@@ -383,6 +397,7 @@ class BridgeController:
             to_external_depth=_safe_qsize(
                 getattr(bridge, "to_external_queue", None)
             ),
+            routing=activity.snapshot() if activity is not None else RoutingSnapshot(),
         )
 
 
@@ -590,14 +605,13 @@ def _metric_card(
 
 
 def build_banner(config: BridgeConfig, snapshot: BridgeSnapshot) -> RenderableType:
-    transport_label = "Meshcore" if config.external_transport == "serial" else "MQTT"
     title = Text.assemble(
         ("AKITA ", f"bold {PALETTE['copper']}"),
         ("MESH BRIDGE ", f"bold {PALETTE['white']}"),
         ("COMMAND CENTER", f"bold {PALETTE['silver']}"),
     )
-    subtitle = Text(
-        f"Full-screen terminal cockpit for Meshtastic and {transport_label}.",
+    route = Text(
+        describe_route(config, snapshot.routing.meshtastic_channels, snapshot.routing.serial_protocol),
         style=PALETTE["silver"],
     )
     metadata = Table.grid(expand=True)
@@ -617,7 +631,56 @@ def build_banner(config: BridgeConfig, snapshot: BridgeSnapshot) -> RenderableTy
         status.append("  Last error: ", style=PALETTE["gray"])
         status.append(snapshot.last_error, style=f"bold {PALETTE['copper']}")
 
-    return Group(title, subtitle, Text(""), metadata, Text(""), status)
+    return Group(title, route, Text(""), metadata, Text(""), status)
+
+
+def build_routing_panel(config: BridgeConfig, routing: RoutingSnapshot) -> RenderableType:
+    transport = "MQTT" if config.external_transport == "mqtt" else "Serial"
+    send_label = "publish accepted by client" if transport == "MQTT" else "serial write completed"
+    heading = _section_title("FORWARDING OUTCOMES")
+    heading.append(" · V Verify Route", style=PALETTE["silver"])
+    rows = [heading]
+    for direction, label, success in (
+        (TO_EXTERNAL, f"Meshtastic → {transport}", send_label),
+        (TO_MESHTASTIC, f"{transport} → Meshtastic", "radio send submitted"),
+    ):
+        summary = Text(label, style=f"bold {PALETTE['white']}")
+        timestamp = routing.forwarded.get(direction)
+        if timestamp is None:
+            summary.append(" · Awaiting first forward", style=PALETTE["silver"])
+        else:
+            summary.append(f" · {success} {format_timestamp(timestamp)}", style=PALETTE["silver"])
+        rows.append(summary)
+
+        issue = routing.issues.get(direction)
+        if issue is not None:
+            rows.append(Text(
+                f"  Last issue · {issue.status} · {issue.reason} · {format_timestamp(issue.timestamp)}",
+                style=PALETTE["copper"],
+            ))
+    return Group(*rows)
+
+
+def build_nodes_panel(routing: RoutingSnapshot) -> RenderableType:
+    if not routing.nodes:
+        return Text("Awaiting node activity.", style=PALETTE["silver"])
+
+    now = time.time()
+
+    def age(timestamp: float) -> str:
+        return format_duration(now - timestamp).split()[0] if timestamp else "—"
+
+    table = Table(expand=True, box=box.SIMPLE, padding=(0, 1))
+    table.add_column("Node", ratio=1, overflow="ellipsis")
+    table.add_column("Advert", justify="right")
+    table.add_column("Message", justify="right")
+    for node in routing.nodes:
+        node_id = node.node_id[:16]
+        label = Text(node.name or node_id, style=f"bold {PALETTE['white']}")
+        details = f"{node.network} {node_id}" if node.name else node.network
+        label.append(f"\n{details}", style=PALETTE["silver"])
+        table.add_row(label, age(node.last_advert), age(node.last_message))
+    return table
 
 
 def build_overview(
@@ -831,6 +894,36 @@ def render_log_entry(entry: LogEntry) -> Text:
     return text
 
 
+class LastHeardScreen(ModalScreen[None]):
+    """Scrollable view of observed nodes and their activity ages."""
+
+    BINDINGS = [Binding("escape", "close", "Close")]
+
+    def __init__(self, snapshot: Callable[[], BridgeSnapshot]):
+        super().__init__()
+        self.snapshot = snapshot
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="nodes-card", classes="panel accent"):
+            yield Static(_section_title("LAST HEARD (AGE)"), id="nodes-heading")
+            with VerticalScroll():
+                yield Static(id="nodes")
+            yield Button("Close", id="close-nodes")
+
+    def on_mount(self) -> None:
+        self.refresh_nodes()
+        self.set_interval(1.0, self.refresh_nodes)
+
+    def refresh_nodes(self) -> None:
+        self.query_one("#nodes", Static).update(build_nodes_panel(self.snapshot().routing))
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        self.action_close()
+
+    def action_close(self) -> None:
+        self.dismiss()
+
+
 class BridgeDashboardApp(App[None]):
     """Textual app presenting the bridge control surface."""
 
@@ -845,7 +938,7 @@ class BridgeDashboardApp(App[None]):
     }
 
     #hero {
-        height: 10;
+        height: auto;
         margin: 1 2 0 2;
     }
 
@@ -882,15 +975,20 @@ class BridgeDashboardApp(App[None]):
     }
 
     #health {
-        height: 13;
+        height: auto;
     }
 
     #traffic {
-        height: 15;
+        height: auto;
+    }
+
+    #routing-outcomes {
+        height: auto;
     }
 
     #logs-card {
         height: 1fr;
+        min-height: 10;
     }
 
     #logs-heading {
@@ -926,6 +1024,12 @@ class BridgeDashboardApp(App[None]):
         border: round #c0c0c0;
     }
 
+    .button-row Button {
+        min-width: 0;
+        height: 3;
+        padding: 0;
+    }
+
     #restart-button {
         background: #b87333;
         border: round #b87333;
@@ -944,8 +1048,27 @@ class BridgeDashboardApp(App[None]):
     }
 
     #config {
-        height: 1fr;
+        height: auto;
         min-height: 16;
+    }
+
+    LastHeardScreen {
+        align: center middle;
+        background: #0b0b0b 75%;
+    }
+
+    #nodes-card {
+        width: 68;
+        max-width: 96%;
+        height: 75%;
+    }
+
+    #nodes-heading, #nodes {
+        height: auto;
+    }
+
+    #close-nodes {
+        width: auto;
     }
 
     #events {
@@ -970,6 +1093,8 @@ class BridgeDashboardApp(App[None]):
         Binding("m", "reset_metrics", "Reset Metrics"),
         Binding("p", "toggle_logs", "Pause Logs"),
         Binding("c", "clear_logs", "Clear Logs"),
+        Binding("n", "show_nodes", "Last Heard"),
+        Binding("v", "verify_route", "Verify Route"),
     ]
 
     def __init__(
@@ -990,8 +1115,9 @@ class BridgeDashboardApp(App[None]):
         with Container(id="shell"):
             yield Static(id="hero", classes="panel accent")
             with Horizontal(id="dashboard-body"):
-                with Vertical(id="main-column"):
+                with VerticalScroll(id="main-column"):
                     yield Static(id="overview", classes="panel accent")
+                    yield Static(id="routing-outcomes", classes="panel")
                     yield Static(id="health", classes="panel")
                     yield Static(id="traffic", classes="panel")
                     with Vertical(id="logs-card", classes="panel accent"):
@@ -1002,7 +1128,7 @@ class BridgeDashboardApp(App[None]):
                             highlight=False,
                             markup=False,
                         )
-                with Vertical(id="side-column"):
+                with VerticalScroll(id="side-column"):
                     with Vertical(id="controls-card", classes="panel accent"):
                         yield Static(id="controls-summary")
                         with Horizontal(classes="button-row"):
@@ -1069,7 +1195,15 @@ class BridgeDashboardApp(App[None]):
     def action_quit_application(self) -> None:
         self.exit()
 
+    def action_show_nodes(self) -> None:
+        self.push_screen(LastHeardScreen(self.controller.snapshot))
+
+    def action_verify_route(self) -> None:
+        self.push_screen(VerifyRouteScreen(self.config, self.controller.running_activity))
+
     def refresh_dashboard(self) -> None:
+        if isinstance(self.screen, (LastHeardScreen, VerifyRouteScreen)):
+            return
         snapshot = self.controller.snapshot()
         health = get_health_monitor().get_overall_health()
         metrics = get_metrics().get_all_stats()
@@ -1077,6 +1211,7 @@ class BridgeDashboardApp(App[None]):
 
         self.query_one("#hero", Static).update(build_banner(self.config, snapshot))
         self.query_one("#overview", Static).update(build_overview(snapshot, health))
+        self.query_one("#routing-outcomes", Static).update(build_routing_panel(self.config, snapshot.routing))
         self.query_one("#health", Static).update(build_health_panel(health))
         self.query_one("#traffic", Static).update(build_traffic_panel(metrics))
         self.query_one("#controls-summary", Static).update(

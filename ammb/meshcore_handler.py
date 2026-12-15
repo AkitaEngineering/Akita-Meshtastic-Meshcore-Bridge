@@ -18,6 +18,8 @@ from .metrics import get_metrics
 from .protocol import MeshcoreProtocolHandler, get_serial_protocol_handler
 from .message_logger import get_message_logger
 from .rate_limiter import limiter_from_config
+from .route_verification import TO_EXTERNAL, TO_MESHTASTIC
+from .routing import RoutingActivity, serial_channel_pair
 from .validator import MessageValidator
 
 
@@ -75,12 +77,15 @@ class MeshcoreHandler:
         to_meshtastic_queue: Queue,
         from_meshtastic_queue: Queue,
         shutdown_event: threading.Event,
+        *,
+        routing_activity: Optional[RoutingActivity] = None,
     ):
         self.logger = logging.getLogger(__name__)
         self.config = config
         self.to_meshtastic_queue = to_meshtastic_queue
         self.to_serial_queue = from_meshtastic_queue
         self.shutdown_event = shutdown_event
+        self.routing_activity = routing_activity or RoutingActivity()
 
         self.serial_port: Optional[serial.Serial] = None
         self.receiver_thread = None
@@ -106,6 +111,8 @@ class MeshcoreHandler:
             )
 
         self._protocol_name = config.serial_protocol.lower()
+        self.routing_activity.set_serial_protocol(self._protocol_name)
+        self._channel_pair = serial_channel_pair(config)
         self.logger.info(f"Selected serial protocol: {self._protocol_name}")
         self._companion_handshake_enabled = getattr(
             config, "companion_handshake_enabled", True
@@ -166,6 +173,7 @@ class MeshcoreHandler:
         try:
             self.protocol_handler = get_serial_protocol_handler(new_protocol)
             self._protocol_name = new_protocol
+            self.routing_activity.set_serial_protocol(new_protocol)
             self._failure_count = 0
             self._auto_switched = True
             self._protocols_tried.add(new_protocol)
@@ -365,6 +373,20 @@ class MeshcoreHandler:
 
         return f"Companion event: {kind}."
 
+    def _observe_companion_node(self, frame: Dict[str, Any]) -> None:
+        kind = frame.get("companion_kind")
+        if kind == "contact_msg" and frame.get("sender_pubkey_prefix"):
+            self.routing_activity.observe_node("MeshCore", frame["sender_pubkey_prefix"], message=True)
+        elif kind == "advert" and frame.get("pubkey"):
+            self.routing_activity.observe_node("MeshCore", frame["pubkey"], advert_at=time.time())
+        elif kind in {"contact_info", "new_advert"}:
+            contact = frame.get("contact") if kind == "contact_info" else frame.get("advert")
+            if contact and contact.get("public_key"):
+                self.routing_activity.observe_node(
+                    "MeshCore", contact["public_key"], name=contact.get("adv_name"),
+                    advert_at=(contact.get("last_advert") or 0) if kind == "contact_info" else time.time(),
+                )
+
     def _update_companion_health(self, decoded_msg: Dict[str, Any]) -> None:
         if self.health_monitor.get_component_health("external") is None:
             return
@@ -495,6 +517,7 @@ class MeshcoreHandler:
             self.health_monitor.note_alive("external")
 
             # --- Read and Process Data ---
+            advance_companion_queue = False
             try:
                 raw_data: Optional[bytes] = None
                 decoded_msg: Optional[Dict[str, Any]] = None
@@ -520,6 +543,8 @@ class MeshcoreHandler:
                     if decoded_msg:
                         # Reset failure count on successful decode
                         self._failure_count = 0
+                        if self._protocol_name == "companion_radio":
+                            self._observe_companion_node(decoded_msg)
                         if decoded_msg.get("internal_only"):
                             kind = decoded_msg.get("companion_kind")
                             self.logger.info(
@@ -537,6 +562,16 @@ class MeshcoreHandler:
                         if self._protocol_name == "companion_radio" and "payload" not in decoded_msg:
                             self.logger.debug("Skipping non-message companion frame.")
                             continue
+                        probe_text = decoded_msg.get("payload")
+                        if self._protocol_name == "companion_radio":
+                            kind = decoded_msg.get("companion_kind")
+                            advance_companion_queue = self._companion_msg_polling and kind in {
+                                "channel_msg", "contact_msg",
+                            }
+                            if kind == "channel_msg":
+                                self.routing_activity.verification.receive(
+                                    TO_MESHTASTIC, probe_text, decoded_msg.get("channel_index", 0),
+                                )
                         is_valid, error_msg = (
                             self.validator.validate_external_message(
                                 decoded_msg
@@ -547,6 +582,9 @@ class MeshcoreHandler:
                                 f"Invalid external message rejected: {error_msg}"
                             )
                             self.metrics.record_error("external")
+                            self.routing_activity.record_issue(
+                                TO_MESHTASTIC, "Skipped", "Invalid serial message", text=probe_text,
+                            )
                             continue
 
                         if not self.rate_limiter.check_rate_limit(
@@ -557,6 +595,9 @@ class MeshcoreHandler:
                             )
                             self.metrics.record_rate_limit_violation(
                                 "serial_receiver"
+                            )
+                            self.routing_activity.record_issue(
+                                TO_MESHTASTIC, "Skipped", "Serial receive rate limit", text=probe_text,
                             )
                             continue
 
@@ -588,12 +629,17 @@ class MeshcoreHandler:
                         self.logger.debug(f"Translation: dest={dest_meshtastic_id}, text={text_payload_str}, channel={channel_index}, want_ack={want_ack}")
 
                         if dest_meshtastic_id and text_payload_str is not None:
-                            if self.config.meshtastic_channel_index is not None and self.config.meshcore_channel_index is not None:
-                                if channel_index == self.config.meshcore_channel_index:
-                                    channel_index = self.config.meshtastic_channel_index
-                                else:
+                            if self._channel_pair is not None:
+                                meshtastic_channel, meshcore_channel = self._channel_pair
+                                if channel_index != meshcore_channel:
                                     self.logger.debug("Message from MeshCore channel %s not queued", channel_index)
+                                    self.routing_activity.record_issue(
+                                        TO_MESHTASTIC, "Skipped",
+                                        f"Serial channel mismatch (expected ch {meshcore_channel})",
+                                        text=text_payload_str,
+                                    )
                                     continue
+                                channel_index = meshtastic_channel
 
                             meshtastic_msg = {
                                 "destination": dest_meshtastic_id,
@@ -620,22 +666,22 @@ class MeshcoreHandler:
                                 self.logger.info(
                                     f"Queued message for Meshtastic {dest_meshtastic_id}"
                                 )
-                                # Continue polling if active
-                                if (
-                                    self._protocol_name == "companion_radio"
-                                    and self._companion_msg_polling
-                                ):
-                                    self._send_sync_next_message()
                             except Full:
                                 self.logger.warning(
                                     "Meshtastic queue full; dropping message."
                                 )
                                 self.metrics.record_dropped("external")
+                                self.routing_activity.record_issue(
+                                    TO_MESHTASTIC, "Dropped", "Meshtastic send queue full", text=text_payload_str,
+                                )
                         else:
                             self.logger.warning(
                                 "Decoded serial message missing fields."
                             )
                             self.logger.debug(f"Decoded: {decoded_msg}")
+                            self.routing_activity.record_issue(
+                                TO_MESHTASTIC, "Skipped", "Serial message missing destination or text", text=probe_text,
+                            )
                 else:
                     # No data available - sleep briefly to avoid CPU spin
                     time.sleep(0.1)
@@ -664,6 +710,9 @@ class MeshcoreHandler:
                 )
                 self._close_serial()
                 time.sleep(self.RECONNECT_DELAY_S / 2)
+            finally:
+                if advance_companion_queue and not self.shutdown_event.is_set():
+                    self._send_sync_next_message()
 
         self.logger.info("Serial receiver loop stopped.")
 
@@ -673,6 +722,8 @@ class MeshcoreHandler:
         self.logger.info("Serial sender loop started.")
         while not self.shutdown_event.is_set():
             if not self._is_connected.is_set():
+                if not self.to_serial_queue.empty():
+                    self.routing_activity.record_issue(TO_EXTERNAL, "Waiting", "Serial link disconnected")
                 time.sleep(self.RECONNECT_DELAY_S / 2)
                 continue
 
@@ -698,12 +749,16 @@ class MeshcoreHandler:
                 if not item:
                     continue
                 encoded_message: Optional[bytes] = None
+                handoff_channel = None
                 if self._protocol_name == "companion_radio":
                     encoded_message = self._encode_companion_from_meshtastic(
                         item
                     )
                     if encoded_message is None:
                         continue
+                    handoff_channel = (
+                        self._channel_pair[1] if self._channel_pair is not None else int(item.get("channel_index") or 0)
+                    )
                 else:
                     encoded_message = self.protocol_handler.encode(item)
 
@@ -711,6 +766,9 @@ class MeshcoreHandler:
                     self.logger.error(
                         "Failed to encode message for Serial: %s",
                         item,
+                    )
+                    self.routing_activity.record_issue(
+                        TO_EXTERNAL, "Skipped", "Serial encoding failed", text=item.get("payload"),
                     )
                     continue
 
@@ -729,6 +787,9 @@ class MeshcoreHandler:
                             self.serial_port.write(encoded_message)
                             self.serial_port.flush()
                             send_success = True
+                            self.routing_activity.record_forward(
+                                TO_EXTERNAL, text=item.get("payload"), channel=handoff_channel,
+                            )
                             self.metrics.record_external_sent(
                                 len(encoded_message)
                             )
@@ -769,6 +830,9 @@ class MeshcoreHandler:
                     self.logger.error(
                         "Failed to send Serial message. Discarding."
                     )
+                    self.routing_activity.record_issue(
+                        TO_EXTERNAL, "Dropped", "Serial write failed", text=item.get("payload"),
+                    )
             except Exception as e:
                 self.logger.error(
                     "Critical error in serial_sender_loop: %s",
@@ -784,11 +848,17 @@ class MeshcoreHandler:
                         self.logger.warning(
                             "Serial link dropped; message queued for retry."
                         )
+                        self.routing_activity.record_issue(
+                            TO_EXTERNAL, "Retrying", "Serial link dropped", text=item.get("payload"),
+                        )
                     except Full:
                         self.logger.warning(
                             "Serial queue full; dropping deferred message."
                         )
                         self.metrics.record_dropped("external")
+                        self.routing_activity.record_issue(
+                            TO_EXTERNAL, "Dropped", "Serial retry queue full", text=item.get("payload"),
+                        )
                     self.shutdown_event.wait(self.RECONNECT_DELAY_S / 2)
                 self.to_serial_queue.task_done()
 
@@ -802,6 +872,7 @@ class MeshcoreHandler:
                 "Skipping non-text Meshtastic message for companion: %s",
                 msg_type,
             )
+            self.routing_activity.record_issue(TO_EXTERNAL, "Skipped", "MeshCore companion forwards text only")
             return None
 
         payload = item.get("payload")
@@ -810,6 +881,7 @@ class MeshcoreHandler:
                 "Unsupported Meshtastic payload type for companion: %s",
                 type(payload),
             )
+            self.routing_activity.record_issue(TO_EXTERNAL, "Skipped", "Invalid MeshCore text payload")
             return None
 
         # CMD_SEND_CHANNEL_TXT_MSG (3)
@@ -829,12 +901,17 @@ class MeshcoreHandler:
         if isinstance(sender_label, str) and sender_label.strip():
             payload = f"{sender_label}: {payload}"
 
-        if self.config.meshtastic_channel_index is not None and self.config.meshcore_channel_index is not None:
-            if channel_idx == self.config.meshtastic_channel_index:
-                channel_idx = self.config.meshcore_channel_index
-            else:
+        if self._channel_pair is not None:
+            meshtastic_channel, meshcore_channel = self._channel_pair
+            if channel_idx != meshtastic_channel:
                 self.logger.debug("Message from Meshtastic channel %s not queued", channel_idx)
+                self.routing_activity.record_issue(
+                    TO_EXTERNAL, "Skipped",
+                    f"Meshtastic channel mismatch (expected ch {meshtastic_channel})",
+                    text=item.get("payload"),
+                )
                 return None
+            channel_idx = meshcore_channel
 
         sender_ts = int(time.time())
         text_bytes = payload.encode("utf-8")
@@ -843,4 +920,7 @@ class MeshcoreHandler:
         encoded = self.protocol_handler.encode({"payload": cmd_payload})
         if not encoded:
             self.logger.warning("Failed to encode companion text message.")
+            self.routing_activity.record_issue(
+                TO_EXTERNAL, "Skipped", "Companion text encoding failed", text=item.get("payload"),
+            )
         return encoded

@@ -111,6 +111,16 @@ These pictures are the real Textual UI with sample bridge state. Use a tall term
 
 If the command center hits an unhandled startup or runtime exception, the launcher prints an error and writes a crash report to `ammb_tui_crash.log` in the project root.
 
+### Verify a Radio Route
+
+With the bridge running in the Command Center, press `V` and choose **New test**. Verify Route supports a MeshCore companion serial connection or an MQTT observer route. For MQTT, the Meshtastic-to-MeshCore test also needs an MQTT-to-RF transmitter subscribed to the bridge output.
+
+1. Use the indicated channel to send each test code as a channel message from a handheld on the source mesh.
+2. Watch for the bridge to receive the code and hand it off. A serial write, radio submission, or MQTT publish acceptance records the handoff.
+3. On a separate radio on the destination mesh, read the code from the received message. Enter that code in **Record receipt**. Repeat for the other direction.
+
+The Command Center records each operator-confirmed receipt separately. A code can be confirmed during its five-minute test window. If reception is still unverified, the trace shows the last completed step and any reason the bridge skipped or delayed the message.
+
 ### Async Runtime
 
 When `python run_bridge_async.py` starts successfully, it starts the same production bridge as `run_bridge.py` on a background thread. If `API_ENABLED = True`, it also starts FastAPI in the same process so `/api/*` reflects live health and metrics.

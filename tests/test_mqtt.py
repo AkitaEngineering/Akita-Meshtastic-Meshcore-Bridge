@@ -9,6 +9,7 @@ import pytest
 
 from ammb.mqtt_handler import MQTTHandler
 from ammb.mqtt_async_handler import MQTTAsyncHandler
+from ammb.route_verification import TO_EXTERNAL
 from tests.conftest import make_bridge_config
 
 
@@ -61,6 +62,46 @@ def test_mqtt_message_is_queued_for_meshtastic(mqtt_handler):
     assert queued["destination"] == "!abcd1234"
     assert queued["text"] == "hello mesh"
     assert queued["channel_index"] == 1
+
+
+@pytest.mark.parametrize("include_public", [True, False])
+def test_verify_route_observer_publish_requires_observer_encoding(include_public):
+    config = _mqtt_config(
+        mqtt_payload_format="observer", meshcore_include_public=include_public, meshtastic_channel_index=1,
+    )
+    to_mesh, from_mesh, shutdown = Queue(), Queue(), threading.Event()
+    handler = MQTTHandler(config, to_mesh, from_mesh, shutdown)
+    verification = handler.routing_activity.verification
+    verification.start(1, None)
+    outbound, inbound = verification.snapshot().legs
+
+    handler._on_message(None, None, SimpleNamespace(payload=json.dumps({
+        "type": "PACKET", "decoded": {"text": inbound.code, "sender": "Relay"},
+    }).encode()))
+    queued = to_mesh.get_nowait()
+    assert queued["channel_index"] == 1
+    assert verification.snapshot().legs[1].arrived_at is not None
+    assert "yet to hand off" in verification.confirm(inbound.code)
+
+    client = MagicMock()
+    client.is_connected.return_value = True
+
+    def publish(*args, **kwargs):
+        shutdown.set()
+        return SimpleNamespace(rc=0)
+
+    client.publish.side_effect = publish
+    handler.client = client
+    handler._mqtt_connected.set()
+    verification.receive(TO_EXTERNAL, outbound.code, 1)
+    from_mesh.put({"type": "meshtastic_message", "payload": outbound.code, "channel_index": 1})
+    handler._mqtt_publisher_loop()
+
+    leg = verification.snapshot().legs[0]
+    assert leg.confirmed_at is None
+    assert bool(leg.handed_off_at) is include_public
+    if not include_public:
+        assert "Observer encoding failed" in leg.issue
 
 
 def test_mqtt_invalid_payload_is_rejected(mqtt_handler):
@@ -165,6 +206,7 @@ def test_mqtt_publisher_sends_json_payload(mqtt_handler):
     decoded = json.loads(payload)
     assert decoded["payload"] == "ping"
     handler.metrics.record_external_sent.assert_called_once()
+    assert TO_EXTERNAL in handler.routing_activity.snapshot().forwarded
     assert from_mesh.unfinished_tasks == 0
 
 
@@ -224,6 +266,9 @@ def test_rejected_publish_is_not_counted_as_sent(mqtt_handler):
     handler.metrics.record_external_sent.assert_not_called()
     handler.metrics.record_dropped.assert_called_once_with("external")
     handler.metrics.record_error.assert_called_once_with("external")
+    routing = handler.routing_activity.snapshot()
+    assert TO_EXTERNAL not in routing.forwarded
+    assert routing.issues[TO_EXTERNAL].reason == "MQTT client rejected publish"
     assert handler._mqtt_connected.is_set()
     assert from_mesh.empty()
     assert from_mesh.unfinished_tasks == 0

@@ -17,6 +17,7 @@ from .meshtastic_handler import MeshtasticHandler
 from .message_logger import configure_message_logger
 from .metrics import get_metrics
 from .mqtt_handler import MQTTHandler
+from .routing import RoutingActivity
 
 ExternalHandler = Union[MeshcoreHandler, MQTTHandler]
 
@@ -38,6 +39,7 @@ class Bridge:
         self.shutdown_event = threading.Event()
         self._lifecycle_lock = threading.Lock()
         self._stopped = False
+        self.routing_activity = RoutingActivity()
 
         self.to_meshtastic_queue = Queue(maxsize=config.queue_size)
         self.to_external_queue = Queue(maxsize=config.queue_size)
@@ -78,6 +80,7 @@ class Bridge:
                     to_external_queue=self.to_external_queue,
                     from_external_queue=self.to_meshtastic_queue,
                     shutdown_event=self.shutdown_event,
+                    routing_activity=self.routing_activity,
                 )
                 self.handlers.append(self.meshtastic_handler)
                 self.health_monitor.register_component(
@@ -94,6 +97,7 @@ class Bridge:
                     to_meshtastic_queue=self.to_meshtastic_queue,
                     from_meshtastic_queue=self.to_external_queue,
                     shutdown_event=self.shutdown_event,
+                    routing_activity=self.routing_activity,
                 )
                 self.handlers.append(self.external_handler)
                 self.health_monitor.register_component(
@@ -106,6 +110,7 @@ class Bridge:
                     to_meshtastic_queue=self.to_meshtastic_queue,
                     from_meshtastic_queue=self.to_external_queue,
                     shutdown_event=self.shutdown_event,
+                    routing_activity=self.routing_activity,
                 )
                 self.handlers.append(self.external_handler)
                 self.health_monitor.register_component(

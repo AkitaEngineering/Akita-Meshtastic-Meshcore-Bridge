@@ -7,6 +7,7 @@ from pubsub import pub
 
 from ammb.meshcore_handler import MeshcoreHandler
 from ammb.meshtastic_handler import MeshtasticHandler, _format_node_id
+from ammb.route_verification import TO_MESHTASTIC
 from tests.conftest import make_bridge_config
 
 
@@ -46,6 +47,7 @@ def test_loopback_node_id_with_leading_zeroes_is_ignored():
     handler = _handler()
     handler._on_meshtastic_receive(_packet(sender=0xAB), MagicMock())
     assert handler.to_external_queue.empty()
+    assert not handler.routing_activity.snapshot().nodes
 
 
 def test_meshtastic_disconnect_subscription_tracks_current_interface():
@@ -108,6 +110,9 @@ def test_disconnected_send_is_requeued():
     assert not handler._is_connected.is_set()
     item = handler.to_meshtastic_queue.get_nowait()
     assert item["text"] == "keep me"
+    routing = handler.routing_activity.snapshot()
+    assert TO_MESHTASTIC not in routing.forwarded
+    assert routing.issues[TO_MESHTASTIC].status == "Retrying"
 
 
 def test_packets_from_another_interface_are_ignored():

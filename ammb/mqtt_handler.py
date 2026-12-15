@@ -35,6 +35,8 @@ from .observer_mqtt import (
     topic_is_observer_control,
 )
 from .rate_limiter import limiter_from_config
+from .route_verification import TO_EXTERNAL, TO_MESHTASTIC
+from .routing import RoutingActivity
 from .validator import MessageValidator
 
 
@@ -49,12 +51,15 @@ class MQTTHandler:
         to_meshtastic_queue: Queue,
         from_meshtastic_queue: Queue,
         shutdown_event: threading.Event,
+        *,
+        routing_activity: Optional[RoutingActivity] = None,
     ):
         self.logger = logging.getLogger(__name__)
         self.config = config
         self.to_meshtastic_queue = to_meshtastic_queue
         self.to_mqtt_queue = from_meshtastic_queue
         self.shutdown_event = shutdown_event
+        self.routing_activity = routing_activity or RoutingActivity()
 
         self.client: Optional[paho_mqtt.Client] = None
         self.publisher_thread: Optional[threading.Thread] = None
@@ -357,14 +362,19 @@ class MQTTHandler:
                 mqtt_data = json.loads(payload_str)
                 topic = getattr(msg, "topic", "") or ""
 
+                observer_packet = isinstance(mqtt_data, dict) and is_observer_packet(mqtt_data)
                 mqtt_data = self._normalize_inbound_mqtt(mqtt_data, topic)
                 if mqtt_data is None:
                     return
 
                 if isinstance(mqtt_data, dict):
                     dedup_hashes = list(mqtt_data.get("_dedup_hashes") or [])
+                    probe_text = mqtt_data.get("payload")
                 else:
                     dedup_hashes = []
+                    probe_text = None
+                if observer_packet:
+                    self.routing_activity.verification.receive(TO_MESHTASTIC, probe_text, None)
 
                 # Validate message
                 is_valid, error_msg = self.validator.validate_external_message(
@@ -376,6 +386,9 @@ class MQTTHandler:
                         error_msg,
                     )
                     self.metrics.record_error("external")
+                    self.routing_activity.record_issue(
+                        TO_MESHTASTIC, "Skipped", "Invalid MQTT message", text=probe_text,
+                    )
                     self._remember_observer_hashes(dedup_hashes)
                     return
 
@@ -386,6 +399,9 @@ class MQTTHandler:
                         "Rate limit exceeded for MQTT receiver"
                     )
                     self.metrics.record_rate_limit_violation("mqtt_receiver")
+                    self.routing_activity.record_issue(
+                        TO_MESHTASTIC, "Skipped", "MQTT receive rate limit", text=probe_text,
+                    )
                     return
 
                 # Sanitize message
@@ -442,10 +458,17 @@ class MQTTHandler:
                     except Full:
                         self.logger.warning("Meshtastic send queue full.")
                         self.metrics.record_dropped("external")
+                        self.routing_activity.record_issue(
+                            TO_MESHTASTIC, "Dropped", "Meshtastic send queue full", text=text_payload_str,
+                        )
                 else:
+                    self.routing_activity.record_issue(
+                        TO_MESHTASTIC, "Skipped", "MQTT message missing destination or text",
+                    )
                     self._remember_observer_hashes(dedup_hashes)
             except Exception as e:
                 self.logger.error(f"Error processing MQTT message: {e}")
+                self.routing_activity.record_issue(TO_MESHTASTIC, "Skipped", "MQTT message processing failed")
 
         except Exception as e:
             self.logger.error(f"Critical error in _on_message: {e}")
@@ -481,6 +504,8 @@ class MQTTHandler:
         self.logger.info("MQTT publisher loop started.")
         while not self.shutdown_event.is_set():
             if not self._mqtt_connected.is_set():
+                if not self.to_mqtt_queue.empty():
+                    self.routing_activity.record_issue(TO_EXTERNAL, "Waiting", "MQTT broker disconnected")
                 # Paho retries broker outages once its loop is running. A
                 # failed client setup has no loop and needs another attempt.
                 if self.client is None:
@@ -509,7 +534,8 @@ class MQTTHandler:
                 if not item:
                     continue
 
-                payload_str = json.dumps(self._format_outbound_mqtt(item))
+                outbound_message = self._format_outbound_mqtt(item)
+                payload_str = json.dumps(outbound_message)
                 topic = self.config.mqtt_topic_out
 
                 if not topic:
@@ -543,7 +569,21 @@ class MQTTHandler:
                             else:
                                 self.metrics.record_error("external")
                                 self.metrics.record_dropped("external")
+                                self.routing_activity.record_issue(
+                                    TO_EXTERNAL, "Dropped", "MQTT client rejected publish", text=item.get("payload"),
+                                )
                         else:
+                            observer_text = (
+                                item.get("payload") if is_observer_packet(outbound_message) else None
+                            )
+                            self.routing_activity.record_forward(
+                                TO_EXTERNAL, text=observer_text, channel=item.get("channel_index", 0),
+                            )
+                            if self._mqtt_payload_format == "observer" and observer_text is None:
+                                self.routing_activity.verification.record_issue(
+                                    TO_EXTERNAL, item.get("payload"),
+                                    "Observer encoding failed. The MQTT client accepted AMMB JSON instead.",
+                                )
                             self.metrics.record_external_sent(
                                 len(payload_str.encode("utf-8"))
                             )
@@ -557,6 +597,9 @@ class MQTTHandler:
                 self.logger.error("Error during MQTT publish: %s", e)
                 self.metrics.record_error("external")
                 self.metrics.record_dropped("external")
+                self.routing_activity.record_issue(
+                    TO_EXTERNAL, "Dropped", "MQTT publish failed", text=item.get("payload"),
+                )
             finally:
                 if defer and item:
                     self._mqtt_connected.clear()
@@ -565,11 +608,17 @@ class MQTTHandler:
                         self.logger.warning(
                             "MQTT link dropped; message queued for retry."
                         )
+                        self.routing_activity.record_issue(
+                            TO_EXTERNAL, "Retrying", "MQTT link dropped", text=item.get("payload"),
+                        )
                     except Full:
                         self.logger.warning(
                             "MQTT queue full; dropping deferred message."
                         )
                         self.metrics.record_dropped("external")
+                        self.routing_activity.record_issue(
+                            TO_EXTERNAL, "Dropped", "MQTT retry queue full", text=item.get("payload"),
+                        )
                     self.shutdown_event.wait(self.RECONNECT_DELAY_S / 2)
                 self.to_mqtt_queue.task_done()
 

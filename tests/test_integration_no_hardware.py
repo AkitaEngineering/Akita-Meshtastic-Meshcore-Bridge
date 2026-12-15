@@ -15,12 +15,14 @@ import json
 import struct
 import threading
 import time
+from collections import deque
 from queue import Queue
 from unittest.mock import MagicMock, PropertyMock, patch, call
 
 import pytest
 
 from ammb.protocol import MeshcoreCompanionProtocol
+from ammb.route_verification import TO_EXTERNAL
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -215,6 +217,68 @@ def test_meshtastic_receive_adds_sender_display_name_when_available():
 # Fixture: create MeshcoreHandler wired with companion_radio protocol
 # ---------------------------------------------------------------------------
 
+def test_verify_route_with_mapped_serial_radios_and_filtered_message():
+    from ammb.bridge import Bridge
+
+    bridge = Bridge(_make_bridge_config(meshtastic_channel_index=1, meshcore_channel_index=2))
+    verification = bridge.routing_activity.verification
+    verification.start(1, 2)
+    outbound, inbound = verification.snapshot().legs
+    meshtastic = bridge.meshtastic_handler
+    companion = bridge.external_handler
+    interface = MagicMock()
+    serial_port = MagicMock(is_open=True)
+    meshtastic.interface = interface
+    meshtastic._is_connected.set()
+    companion.serial_port = serial_port
+    companion._is_connected.set()
+
+    ingress = deque([_outbound_frame(_msg_waiting_payload())])
+    responses = deque([
+        _v3_channel_msg_payload(inbound.code, channel_idx=0),
+        _v3_channel_msg_payload(f"Handheld: {inbound.code}", channel_idx=2),
+        _no_more_messages_payload(),
+    ])
+    sync_command = _inbound_frame(bytes([10]))
+
+    def write(frame):
+        if frame == sync_command:
+            ingress.append(_outbound_frame(responses.popleft()))
+
+    type(serial_port).in_waiting = PropertyMock(side_effect=lambda: len(ingress[0]) if ingress else 0)
+    serial_port.read.side_effect = lambda size: ingress.popleft()
+    serial_port.write.side_effect = write
+    companion.start_threads()
+    meshtastic.start_sender()
+    meshtastic._on_meshtastic_receive({
+        "from": 0x1234, "channel": 1,
+        "decoded": {"portnum": "TEXT_MESSAGE_APP", "payload": outbound.code.encode()},
+    }, interface)
+    try:
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            if not responses and all(leg.handed_off_at for leg in verification.snapshot().legs):
+                break
+            time.sleep(0.01)
+        serial_port.write.assert_any_call(sync_command)
+        assert not responses
+        writes = [event.args[0] for event in serial_port.write.call_args_list if event.args[0] != sync_command]
+        assert len(writes) == 1
+        assert writes[0][3:6] == bytes([3, 0, 2])
+        assert writes[0].endswith(outbound.code.encode())
+        interface.sendText.assert_called_once_with(
+            text=f"Handheld: {inbound.code}", destinationId="^all", channelIndex=1, wantAck=False,
+        )
+        assert all(leg.handed_off_at and not leg.confirmed_at for leg in verification.snapshot().legs)
+        verification.confirm(outbound.code)
+        assert verification.snapshot().legs[0].confirmed_at
+        assert not verification.snapshot().legs[1].confirmed_at
+        verification.confirm(inbound.code)
+        assert all(leg.confirmed_at for leg in verification.snapshot().legs)
+    finally:
+        bridge.stop()
+
+
 @pytest.fixture
 def companion_handler():
     """Return (handler, to_meshtastic_queue, from_meshtastic_queue, shutdown, mock_port)."""
@@ -357,8 +421,9 @@ class TestMCtoMT_ChannelMessage:
         handler.connect()
 
         text = "Private DM"
-        payload = _contact_msg_payload(text)
-        frame = _outbound_frame(payload)
+        pubkey = bytes(range(32))
+        message = _contact_msg_payload(text, pubkey_prefix=pubkey[:6])
+        frame = _outbound_frame(message) + _outbound_frame(_advert_payload(pubkey))
 
         read_count = [0]
         type(mock_port).in_waiting = PropertyMock(
@@ -376,11 +441,25 @@ class TestMCtoMT_ChannelMessage:
 
         t = threading.Thread(target=handler._serial_receiver_loop, daemon=True)
         t.start()
-        t.join(timeout=3)
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            nodes = handler.routing_activity.snapshot().nodes
+            if nodes and nodes[0].last_advert:
+                break
+            time.sleep(0.01)
+        shutdown.set()
+        t.join(timeout=1)
 
         assert not to_mesh_q.empty()
         msg = to_mesh_q.get_nowait()
         assert msg["text"] == "Private DM"
+        assert mock_port.write.call_count == 0
+        routing = handler.routing_activity.snapshot()
+        assert len(routing.nodes) == 1
+        node = routing.nodes[0]
+        assert node.node_id == pubkey.hex()
+        assert 0 < node.last_message <= node.last_advert
+        assert not routing.forwarded
 
 
 # ===========================================================================
@@ -715,7 +794,7 @@ class TestMTtoMC_Encoding:
         to_mesh_q = Queue(maxsize=10)
         from_mesh_q = Queue(maxsize=10)
         shutdown = threading.Event()
-        config = _make_bridge_config()
+        config = _make_bridge_config(meshtastic_channel_index=1, meshcore_channel_index=2)
 
         mock_port = MagicMock()
         mock_port.is_open = True
@@ -730,8 +809,9 @@ class TestMTtoMC_Encoding:
         mt_msg = {
             "type": "meshtastic_message",
             "payload": "Hello MeshCore!",
-            "channel_index": 0,
+            "channel_index": 1,
         }
+        from_mesh_q.put({**mt_msg, "channel_index": 0})
         from_mesh_q.put(mt_msg)
 
         # Run sender loop briefly
@@ -740,7 +820,7 @@ class TestMTtoMC_Encoding:
         handler._serial_sender_loop()
 
         # Verify that serial.write was called with a companion inbound frame
-        assert mock_port.write.called, "Sender should write to serial"
+        mock_port.write.assert_called_once()
         written = mock_port.write.call_args_list[-1].args[0]
 
         # Must be an inbound frame (0x3C header)
@@ -754,12 +834,16 @@ class TestMTtoMC_Encoding:
         assert cmd_payload[0] == 3, "Command must be CMD_SEND_CHANNEL_TXT_MSG (3)"
         # txt_type, channel_idx
         assert cmd_payload[1] == 0   # txt_type
-        assert cmd_payload[2] == 0   # channel_index
+        assert cmd_payload[2] == 2   # channel_index
 
         # Bytes 3-6 = timestamp (4 bytes LE)
         # Bytes 7+ = text
         text = cmd_payload[7:].decode("utf-8")
         assert text == "Hello MeshCore!"
+        routing = handler.routing_activity.snapshot()
+        assert TO_EXTERNAL in routing.forwarded
+        assert routing.issues[TO_EXTERNAL].status == "Skipped"
+        assert routing.issues[TO_EXTERNAL].reason.startswith("Meshtastic channel mismatch")
 
     @patch("ammb.meshcore_handler.serial.Serial")
     def test_meshtastic_sender_id_is_prefixed_when_present(self, mock_serial_cls):
