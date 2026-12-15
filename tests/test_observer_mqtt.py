@@ -3,6 +3,8 @@ import threading
 from queue import Queue
 from types import SimpleNamespace
 
+import pytest
+
 from ammb.observer_mqtt import (
     PUBLIC_CHANNEL_KEY,
     ChannelKey,
@@ -150,9 +152,13 @@ def test_seen_hash_cache_dedups():
     assert cache.seen("AAAA") is False
 
 
-def test_full_meshtastic_queue_does_not_consume_observer_hash():
+@pytest.mark.parametrize("reported_hash", [True, False])
+def test_full_meshtastic_queue_does_not_consume_observer_hash(reported_hash):
     key = ChannelKey("Public", PUBLIC_CHANNEL_KEY)
     encoded = encode_group_text_packet("ping", "MC", key, timestamp=1700000000)
+    digest = encoded["hash"]
+    if not reported_hash:
+        del encoded["hash"]
     to_mesh = Queue(maxsize=1)
     to_mesh.put({"destination": "^all", "text": "busy"})
     handler = MQTTHandler(
@@ -164,18 +170,21 @@ def test_full_meshtastic_queue_does_not_consume_observer_hash():
     )
     handler._on_message(None, None, msg)
     assert to_mesh.qsize() == 1
-    assert handler._observer_hashes.contains(encoded["hash"]) is False
+    assert handler._observer_hashes.contains(digest) is False
 
     to_mesh.get_nowait()
     handler._on_message(None, None, msg)
     queued = to_mesh.get_nowait()
     assert queued["text"] == "MC: ping"
-    assert handler._observer_hashes.contains(encoded["hash"]) is True
+    assert handler._observer_hashes.contains(digest) is True
 
 
-def test_mqtt_handler_drops_duplicate_observer_packet():
+@pytest.mark.parametrize("reported_hash", [True, False])
+def test_mqtt_handler_drops_duplicate_observer_packet(reported_hash):
     key = ChannelKey("Public", PUBLIC_CHANNEL_KEY)
     encoded = encode_group_text_packet("ping", "MC", key, timestamp=1700000000)
+    if not reported_hash:
+        del encoded["hash"]
     to_mesh = Queue()
     handler = MQTTHandler(
         _mqtt_config(), to_mesh, Queue(), threading.Event()

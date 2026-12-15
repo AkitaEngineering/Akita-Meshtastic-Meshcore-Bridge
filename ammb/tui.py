@@ -1109,6 +1109,7 @@ class BridgeDashboardApp(App[None]):
         self.controller = controller
         self.store = store
         self.logs_paused = False
+        self._rendered_logs: tuple[int, list[LogEntry]] | None = None
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
@@ -1189,6 +1190,7 @@ class BridgeDashboardApp(App[None]):
     def action_clear_logs(self) -> None:
         self.store.clear_logs()
         self.query_one("#logs", RichLog).clear()
+        self._rendered_logs = None
         self.store.add_event("Log buffer cleared.", "info")
         self.refresh_dashboard()
 
@@ -1243,9 +1245,14 @@ class BridgeDashboardApp(App[None]):
             return
 
         log_widget = self.query_one("#logs", RichLog)
+        tail = logs[-VISIBLE_LOG_LINES:]
+        viewport = (log_widget.size.width, tail)
+        if self._rendered_logs == viewport:
+            return
         log_widget.clear()
-        for entry in logs[-VISIBLE_LOG_LINES:]:
+        for entry in tail:
             log_widget.write(render_log_entry(entry))
+        self._rendered_logs = viewport
 
 
 def run_tui(config: BridgeConfig) -> None:

@@ -15,6 +15,7 @@ Includes:
 import binascii
 import json
 import logging
+from time import monotonic
 from abc import ABC, abstractmethod
 from typing import Any, Dict, Optional, Type
 
@@ -32,6 +33,9 @@ class MeshcoreProtocolHandler(ABC):
         name = __name__ + "." + self.__class__.__name__
         self.logger = logging.getLogger(name)
         self.logger.debug("Serial protocol handler initialized.")
+
+    def reset_input(self) -> None:
+        """Discard partial input from a previous connection."""
 
     @abstractmethod
     def read(self, serial_port) -> Optional[bytes]:
@@ -65,11 +69,53 @@ class JsonNewlineProtocol(MeshcoreProtocolHandler):
     Handles newline-terminated JSON strings encoded in UTF-8 over **Serial**.
     """
 
+    MAX_RECORD_BYTES = 64 * 1024
+    IDLE_TIMEOUT_S = 1.0
+
+    def __init__(self):
+        super().__init__()
+        self._rx_buffer = bytearray()
+        self._last_read_at = 0.0
+        self._discarding_line = False
+
+    def reset_input(self) -> None:
+        self._rx_buffer.clear()
+        self._discarding_line = False
+
     def read(self, serial_port) -> Optional[bytes]:
-        """Reads a single line ending in \\n."""
-        if serial_port.in_waiting > 0:
-            return serial_port.readline()
-        return None
+        """Read available bytes and retain partial lines between polls."""
+        if self._discarding_line and monotonic() - self._last_read_at >= self.IDLE_TIMEOUT_S:
+            self.reset_input()
+        end = self._rx_buffer.find(b"\n") + 1
+        if not end:
+            buffered = len(self._rx_buffer)
+            available = min(serial_port.in_waiting, self.MAX_RECORD_BYTES - buffered)
+            if available > 0:
+                chunk = serial_port.read(available)
+                if chunk:
+                    self._last_read_at = monotonic()
+                    self._rx_buffer.extend(chunk)
+                    end = self._rx_buffer.find(b"\n", buffered) + 1
+
+        if not end and self._rx_buffer:
+            if len(self._rx_buffer) >= self.MAX_RECORD_BYTES:
+                if not self._discarding_line:
+                    self.logger.warning("Discarding serial JSON line longer than %d bytes", self.MAX_RECORD_BYTES)
+                self._discarding_line = True
+                self._rx_buffer.clear()
+                return None
+            # Keep the timeout-delimited fallback for inputs without a newline.
+            if monotonic() - self._last_read_at >= self.IDLE_TIMEOUT_S:
+                end = len(self._rx_buffer)
+        if not end:
+            return None
+        if self._discarding_line:
+            del self._rx_buffer[:end]
+            self._discarding_line = False
+            return None
+        line = bytes(self._rx_buffer[:end])
+        del self._rx_buffer[:end]
+        return line
 
     def encode(self, data: Dict[str, Any]) -> Optional[bytes]:
         try:
@@ -128,8 +174,9 @@ class RawSerialProtocol(MeshcoreProtocolHandler):
 
     def read(self, serial_port) -> Optional[bytes]:
         """Reads all currently available bytes from the buffer."""
-        if serial_port.in_waiting > 0:
-            return serial_port.read(serial_port.in_waiting)
+        available = serial_port.in_waiting
+        if available > 0:
+            return serial_port.read(available)
         return None
 
     def encode(self, data: Dict[str, Any]) -> Optional[bytes]:
@@ -180,12 +227,17 @@ class MeshcoreCompanionProtocol(MeshcoreProtocolHandler):
         super().__init__()
         self._rx_buffer = bytearray()
 
+    def reset_input(self) -> None:
+        self._rx_buffer.clear()
+
     def read(self, serial_port) -> Optional[bytes]:
         """Reads and returns a single outbound payload frame (without framing)."""
-        if serial_port.in_waiting > 0:
-            chunk = serial_port.read(serial_port.in_waiting)
+        available = serial_port.in_waiting
+        if available > 0:
+            chunk = serial_port.read(available)
             if chunk:
-                self.logger.debug("Companion RAW bytes: %s", chunk.hex())
+                if self.logger.isEnabledFor(logging.DEBUG):
+                    self.logger.debug("Companion RAW bytes: %s", chunk.hex())
                 self._rx_buffer.extend(chunk)
 
         while True:

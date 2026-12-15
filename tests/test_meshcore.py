@@ -762,6 +762,46 @@ class TestMeshcoreHandler:
         handler._switch_protocol()
         assert handler._protocol_name == original_protocol  # unchanged
 
+    def test_companion_protocol_survives_unknown_frames(self):
+        from ammb.meshcore_handler import MeshcoreHandler
+
+        config = _make_bridge_config(serial_protocol="companion_radio", serial_auto_switch=True)
+        handler = MeshcoreHandler(config, Queue(), Queue(), threading.Event())
+        handler._switch_protocol()
+
+        assert isinstance(handler.protocol_handler, MeshcoreCompanionProtocol)
+
+    @patch("ammb.meshcore_handler.serial.Serial")
+    def test_reconnect_discards_old_frame_and_ignores_stale_close(self, mock_serial_cls, handler_parts):
+        from ammb.meshcore_handler import MeshcoreHandler
+
+        config, to_mesh, from_mesh, shutdown = handler_parts
+        old_port = MagicMock(is_open=True)
+        new_port = MagicMock(is_open=True)
+        mock_serial_cls.side_effect = [old_port, new_port]
+        handler = MeshcoreHandler(
+            config._replace(serial_protocol="companion_radio"),
+            to_mesh, from_mesh, shutdown,
+        )
+        handler.metrics = MagicMock()
+
+        assert handler.connect()
+        old_port.read.return_value = bytes([0x3E, 10, 0, 0xFE])
+        old_port.in_waiting = len(old_port.read.return_value)
+        assert handler.protocol_handler.read(old_port) is None
+        old_port.is_open = False
+        handler._close_serial(old_port)
+        assert not handler._is_connected.is_set()
+        assert handler.connect()
+        handler._close_serial(old_port)
+
+        new_port.read.return_value = bytes([0x3E, 1, 0, 0x00])
+        new_port.in_waiting = len(new_port.read.return_value)
+        assert handler.protocol_handler.read(new_port) == b"\x00"
+        assert handler._is_connected.is_set()
+        assert handler.metrics.record_external_connection.call_count == 2
+        handler.metrics.record_external_disconnection.assert_called_once()
+
     def test_format_companion_event_summaries(self):
         from ammb.meshcore_handler import MeshcoreHandler
 
@@ -864,9 +904,10 @@ class TestMeshcoreHandler:
         # If task_done wasn't called, this would hang
         from_mesh_q.join()
 
+    @pytest.mark.parametrize("fail_during_flush", [False, True])
     @patch("ammb.meshcore_handler.serial.Serial")
     def test_write_error_requeues_without_deadlock(
-        self, mock_serial_cls, handler_parts
+        self, mock_serial_cls, handler_parts, fail_during_flush
     ):
         import serial
 
@@ -879,7 +920,10 @@ class TestMeshcoreHandler:
 
         handler = MeshcoreHandler(config, _to_mesh_q, from_mesh_q, shutdown)
         handler.connect()
-        mock_port.write.side_effect = serial.SerialException("port lost")
+        if fail_during_flush:
+            mock_port.flush.side_effect = OSError("serial driver dropped the port")
+        else:
+            mock_port.write.side_effect = serial.SerialException("port lost")
         from_mesh_q.put({"payload": "keep me", "destination_meshtastic_id": "^all"})
 
         worker = threading.Thread(target=handler._serial_sender_loop)
@@ -1024,18 +1068,14 @@ class TestMeshcoreHandler:
             "payload": "test from meshcore",
         }).encode("utf-8") + b"\n"
 
-        call_count = [0]
-        original_in_waiting = PropertyMock(side_effect=lambda: len(json_msg) if call_count[0] == 0 else 0)
-        type(mock_port).in_waiting = original_in_waiting
-
-        def mock_readline():
-            if call_count[0] == 0:
-                call_count[0] += 1
-                return json_msg
+        def pending():
+            if mock_port.read.call_count == 0:
+                return len(json_msg)
             shutdown.set()
-            return b""
+            return 0
 
-        mock_port.readline.side_effect = mock_readline
+        type(mock_port).in_waiting = PropertyMock(side_effect=pending)
+        mock_port.read.return_value = json_msg
 
         # Run receiver in a thread
         t = threading.Thread(target=handler._serial_receiver_loop, daemon=True)

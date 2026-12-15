@@ -54,6 +54,7 @@ These settings are only used when `EXTERNAL_TRANSPORT = serial`.
     * **Description:** Specifies how messages are formatted over the serial connection.
     * **Supported Values:**
         * `json_newline`: Messages are newline-terminated UTF-8 JSON strings (default for structured data)
+          The bridge caps each input line at 64 KiB.
         * `raw_serial`: Raw binary/text bytes forwarded as hex (useful for low-level passthrough or diagnostics)
         * `companion_radio`: MeshCore Companion USB framing protocol with structured decoding for message, contact, self-info, device-info, and advert frames
     * **Required:** Yes (when using serial transport)

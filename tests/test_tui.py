@@ -1,6 +1,8 @@
 import threading
 import time
+from datetime import datetime
 from queue import Queue
+from unittest.mock import MagicMock
 from xml.etree import ElementTree
 
 import pytest
@@ -12,6 +14,7 @@ from ammb.tui import (
     BridgeController,
     BridgeDashboardApp,
     DashboardStore,
+    LogEntry,
     build_config_rows,
 )
 
@@ -193,6 +196,23 @@ def test_bridge_dashboard_app_mounts(monkeypatch):
     assert controller.snapshot().state == "running"
 
     controller.stop(wait=True)
+
+
+def test_command_center_log_tail_renders_only_after_content_or_width_changes(monkeypatch):
+    config = make_config()
+    app = BridgeDashboardApp(config=config, controller=BridgeController(config), store=DashboardStore())
+    widget = MagicMock()
+    widget.size.width = 80
+    monkeypatch.setattr(app, "query_one", lambda *args: widget)
+    logs = [LogEntry(datetime.now(), "INFO", "ammb", "Bridge ready")]
+
+    app._sync_logs(logs)
+    app._sync_logs(list(logs))
+    widget.write.assert_called_once()
+
+    widget.size.width = 70
+    app._sync_logs(logs)
+    assert widget.clear.call_count == widget.write.call_count == 2
 
 
 @pytest.mark.asyncio

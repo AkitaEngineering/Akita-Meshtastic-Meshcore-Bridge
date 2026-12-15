@@ -332,7 +332,6 @@ class MQTTHandler:
         converted_hash = str(converted.get("observer_hash") or packet_hash)
         if (
             converted_hash
-            and packet_hash
             and converted_hash.upper() != packet_hash.upper()
             and self._observer_hashes.contains(converted_hash)
         ):

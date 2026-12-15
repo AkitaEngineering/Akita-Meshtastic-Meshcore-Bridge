@@ -3,6 +3,8 @@
 Tests for the ammb.protocol module, focusing on protocol handlers.
 """
 
+from unittest.mock import MagicMock
+
 import pytest
 
 # Module to test
@@ -90,6 +92,54 @@ def test_json_newline_decode_errors(
     """Test decoding various forms of invalid input."""
     result = json_handler.decode(invalid_bytes)
     assert result is None
+
+
+def test_serial_json_assembles_split_and_batched_lines(json_handler):
+    port = MagicMock()
+    first = b'{"payload":"'
+    second = b'hello"}\n{"payload":"next"}\n'
+    port.in_waiting = len(first)
+    port.read.return_value = first
+
+    assert json_handler.read(port) is None
+
+    port.in_waiting = len(second)
+    port.read.return_value = second
+    assert json_handler.decode(json_handler.read(port)) == {"payload": "hello"}
+
+    port.in_waiting = 0
+    assert json_handler.decode(json_handler.read(port)) == {"payload": "next"}
+    assert json_handler.read(port) is None
+
+
+def test_serial_json_keeps_timeout_delimited_messages(json_handler, monkeypatch):
+    current_time = 0.0
+    monkeypatch.setattr("ammb.protocol.monotonic", lambda: current_time)
+    port = MagicMock()
+    payload = b'{"payload":"legacy"}'
+    port.in_waiting = len(payload)
+    port.read.return_value = payload
+
+    assert json_handler.read(port) is None
+    port.in_waiting = 0
+    current_time = json_handler.IDLE_TIMEOUT_S
+    assert json_handler.decode(json_handler.read(port)) == {"payload": "legacy"}
+
+
+def test_serial_json_recovers_after_overlong_line(json_handler, monkeypatch):
+    monkeypatch.setattr(json_handler, "MAX_RECORD_BYTES", 16)
+    port = MagicMock()
+    port.in_waiting = 16
+    port.read.return_value = b"x" * 16
+    assert json_handler.read(port) is None
+
+    trailer = b'x\n{"ok":true}\n'
+    port.in_waiting = len(trailer)
+    port.read.return_value = trailer
+    assert json_handler.read(port) is None
+
+    port.in_waiting = 0
+    assert json_handler.decode(json_handler.read(port)) == {"ok": True}
 
 
 # --- Test Factory Function ---

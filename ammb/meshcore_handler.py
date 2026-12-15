@@ -91,7 +91,8 @@ class MeshcoreHandler:
         self.receiver_thread = None
         self.sender_thread = None
         self._contacts_poll_thread = None
-        self._lock = threading.Lock()
+        # Startup commands use the same port lock as the worker threads.
+        self._lock = threading.RLock()
         self._is_connected = threading.Event()
 
         # Initialize metrics, health, validator, and rate limiter
@@ -126,7 +127,9 @@ class MeshcoreHandler:
         self._companion_msg_polling = False
         self._failure_count = 0
         self._auto_switched = False
-        self._auto_switch_enabled = config.serial_auto_switch if config.serial_auto_switch is not None else True
+        self._auto_switch_enabled = (
+            config.serial_auto_switch is not False and self._protocol_name in {"json_newline", "raw_serial"}
+        )
         self._protocols_tried = set([self._protocol_name])
         try:
             self.protocol_handler: MeshcoreProtocolHandler = (
@@ -189,17 +192,20 @@ class MeshcoreHandler:
                     "Serial port %s already connected.",
                     self.config.serial_port,
                 )
-                self._is_connected.set()
+                self._mark_serial_connected()
                 return True
+            self._close_serial()
             # Try to open the serial port
             try:
                 self.serial_port = serial.Serial(
                     port=self.config.serial_port,
                     baudrate=self.config.serial_baud,
-                    timeout=1,
+                    timeout=0,
                     write_timeout=1
                 )
                 if self.serial_port.is_open:
+                    self.protocol_handler.reset_input()
+                    self._failure_count = 0
                     self.logger.info(
                         "Serial port %s opened successfully.",
                         self.config.serial_port,
@@ -209,14 +215,14 @@ class MeshcoreHandler:
                         and self._companion_handshake_enabled
                     ):
                         self._send_companion_handshake()
-                    self._is_connected.set()
+                    self._mark_serial_connected()
                     return True
                 else:
                     self.logger.error(
                         "Failed to open serial port %s.",
                         self.config.serial_port,
                     )
-                    self._is_connected.clear()
+                    self._close_serial()
                     return False
             except serial.SerialException as e:
                 self.logger.error(
@@ -224,7 +230,7 @@ class MeshcoreHandler:
                     self.config.serial_port,
                     e,
                 )
-                self._is_connected.clear()
+                self._close_serial()
                 return False
             except Exception as e:
                 self.logger.error(
@@ -233,52 +239,45 @@ class MeshcoreHandler:
                     e,
                     exc_info=True,
                 )
-                self._is_connected.clear()
+                self._close_serial()
                 return False
+
+    def _mark_serial_connected(self) -> None:
+        """Record the transition while holding the port lock."""
+        if not self._is_connected.is_set():
+            self.metrics.record_external_connection()
+            self.health_monitor.update_component("external", HealthStatus.HEALTHY, "Serial port open")
+            self._is_connected.set()
 
     def _send_companion_handshake(self) -> None:
         """Send basic companion protocol handshake commands to elicit responses."""
-        try:
-            # CMD_DEVICE_QUERY (22) + app_target_ver (3)
-            self._send_companion_command(bytes([22, 3]), "CMD_DEVICE_QUERY")
-            # CMD_APP_START (1) + app_ver (3) + reserved(6) + app_name
-            app_name = b"AMMB"
-            payload = bytes([1, 3]) + (b"\x00" * 6) + app_name
-            self._send_companion_command(payload, "CMD_APP_START")
-            # Initial poll for any pending messages
-            self._companion_msg_polling = True
-            self._send_companion_command(bytes([10]), "CMD_SYNC_NEXT_MESSAGE")
-        except Exception as e:
-            self.logger.warning("Failed to send companion handshake: %s", e)
+        # CMD_DEVICE_QUERY (22) + app_target_ver (3)
+        self._send_companion_command(bytes([22, 3]), "CMD_DEVICE_QUERY")
+        # CMD_APP_START (1) + app_ver (3) + reserved(6) + app_name
+        payload = bytes([1, 3]) + (b"\x00" * 6) + b"AMMB"
+        self._send_companion_command(payload, "CMD_APP_START")
+        self._companion_msg_polling = self._send_sync_next_message()
 
-    def _send_companion_command(self, payload: bytes, label: str) -> None:
-        if not self.serial_port or not self.serial_port.is_open:
-            return
+    def _send_companion_command(self, payload: bytes, label: str, level: int = logging.INFO) -> bool:
         try:
-            encoded_message = self.protocol_handler.encode({"payload": payload})
-            if not encoded_message:
-                self.logger.warning("Failed to encode companion command: %s", label)
-                return
-            self.serial_port.write(encoded_message)
-            self.serial_port.flush()
-            self.logger.info("Sent companion command: %s", label)
+            with self._lock:
+                if not self.serial_port or not self.serial_port.is_open:
+                    return False
+                encoded_message = self.protocol_handler.encode({"payload": payload})
+                if not encoded_message:
+                    self.logger.warning("Failed to encode companion command: %s", label)
+                    return False
+                self.serial_port.write(encoded_message)
+                self.serial_port.flush()
+            self.logger.log(level, "Sent companion command: %s", label)
+            return True
         except Exception as e:
             self.logger.warning("Error sending companion command %s: %s", label, e)
+            return False
 
-    def _send_sync_next_message(self):
+    def _send_sync_next_message(self) -> bool:
         """Send CMD_SYNC_NEXT_MESSAGE to poll queued messages from MeshCore."""
-        try:
-            payload = bytes([10])  # CMD_SYNC_NEXT_MESSAGE
-            encoded = self.protocol_handler.encode({"payload": payload})
-            if not encoded:
-                return
-            with self._lock:
-                if self.serial_port and self.serial_port.is_open:
-                    self.serial_port.write(encoded)
-                    self.serial_port.flush()
-                    self.logger.debug("Sent CMD_SYNC_NEXT_MESSAGE")
-        except Exception as e:
-            self.logger.warning("Failed to send CMD_SYNC_NEXT_MESSAGE: %s", e)
+        return self._send_companion_command(bytes([10]), "CMD_SYNC_NEXT_MESSAGE", logging.DEBUG)
 
     @staticmethod
     def _short_companion_id(identifier: Optional[str]) -> str:
@@ -469,13 +468,19 @@ class MeshcoreHandler:
         self._close_serial()
         self.logger.info("Serial handler stopped.")
 
-    def _close_serial(self):
-        self._companion_msg_polling = False
+    def _close_serial(self, expected_port: Optional[serial.Serial] = None) -> None:
         with self._lock:
-            if self.serial_port and self.serial_port.is_open:
+            port = self.serial_port
+            if expected_port is not None and port is not expected_port:
+                return
+            self.serial_port = None
+            self._companion_msg_polling = False
+            was_connected = self._is_connected.is_set()
+            self._is_connected.clear()
+            if port and port.is_open:
                 port_name = self.config.serial_port
                 try:
-                    self.serial_port.close()
+                    port.close()
                     self.logger.info("Serial port %s closed.", port_name)
                 except Exception as e:
                     self.logger.error(
@@ -484,13 +489,9 @@ class MeshcoreHandler:
                         e,
                         exc_info=True,
                     )
-                finally:
-                    self.serial_port = None
-                    self._is_connected.clear()
-                    self.metrics.record_external_disconnection()
-                    self.health_monitor.update_component(
-                        "external", HealthStatus.UNHEALTHY, "Disconnected"
-                    )
+            if was_connected:
+                self.metrics.record_external_disconnection()
+                self.health_monitor.update_component("external", HealthStatus.UNHEALTHY, "Disconnected")
 
     def _serial_receiver_loop(self):
         """Continuously reads from serial using Protocol Handler, translates,
@@ -525,22 +526,23 @@ class MeshcoreHandler:
                     if self.serial_port and self.serial_port.is_open:
                         # Delegate reading to protocol handler
                         raw_data = self.protocol_handler.read(self.serial_port)
+                        if raw_data:
+                            self.health_monitor.update_component(
+                                "external", HealthStatus.HEALTHY, "Serial RX received"
+                            )
                     else:
-                        self._is_connected.clear()
+                        self._close_serial()
                         continue
 
                 if raw_data:
                     if self._protocol_name != "companion_radio" or self._companion_debug:
                         self.logger.debug(f"Serial RAW RX: {raw_data!r}")
-                    self.health_monitor.update_component(
-                        "external", HealthStatus.HEALTHY, "Serial RX received"
-                    )
                     decoded_msg = (
                         self.protocol_handler.decode(raw_data)
                     )
                     self.logger.debug(f"Decoded serial message: {decoded_msg}")
 
-                    if decoded_msg:
+                    if decoded_msg is not None:
                         # Reset failure count on successful decode
                         self._failure_count = 0
                         if self._protocol_name == "companion_radio":
@@ -554,8 +556,7 @@ class MeshcoreHandler:
                             # Handle message polling
                             if kind == "msg_waiting":
                                 if not self._companion_msg_polling:
-                                    self._companion_msg_polling = True
-                                    self._send_sync_next_message()
+                                    self._companion_msg_polling = self._send_sync_next_message()
                             elif kind == "no_more_messages":
                                 self._companion_msg_polling = False
                             continue
@@ -684,16 +685,16 @@ class MeshcoreHandler:
                             )
                 else:
                     # No data available - sleep briefly to avoid CPU spin
-                    time.sleep(0.1)
+                    self.shutdown_event.wait(0.1)
 
                 # Track decode failures for protocol auto-switching
-                if raw_data and not decoded_msg:
+                if raw_data and decoded_msg is None and self._auto_switch_enabled:
                     self._failure_count += 1
                     if self._failure_count >= self.AUTO_DETECT_FAILURE_THRESHOLD:
                         self._switch_protocol()
                         self._failure_count = 0
 
-            except serial.SerialException as e:
+            except OSError as e:
                 self.logger.error(
                     "Serial error in receiver loop (%s): %s",
                     self.config.serial_port,
@@ -701,7 +702,7 @@ class MeshcoreHandler:
                 )
                 self.logger.info("Attempting to reconnect...")
                 self._close_serial()
-                time.sleep(1)
+                self.shutdown_event.wait(1)
             except Exception as e:
                 self.logger.error(
                     "Unexpected error in serial_receiver_loop: %s",
@@ -709,10 +710,10 @@ class MeshcoreHandler:
                     exc_info=True,
                 )
                 self._close_serial()
-                time.sleep(self.RECONNECT_DELAY_S / 2)
+                self.shutdown_event.wait(self.RECONNECT_DELAY_S / 2)
             finally:
                 if advance_companion_queue and not self.shutdown_event.is_set():
-                    self._send_sync_next_message()
+                    self._companion_msg_polling = self._send_sync_next_message()
 
         self.logger.info("Serial receiver loop stopped.")
 
@@ -724,7 +725,7 @@ class MeshcoreHandler:
             if not self._is_connected.is_set():
                 if not self.to_serial_queue.empty():
                     self.routing_activity.record_issue(TO_EXTERNAL, "Waiting", "Serial link disconnected")
-                time.sleep(self.RECONNECT_DELAY_S / 2)
+                self._is_connected.wait(timeout=1)
                 continue
 
             self.health_monitor.note_alive("external")
@@ -740,8 +741,7 @@ class MeshcoreHandler:
                     e,
                     exc_info=True,
                 )
-                self._is_connected.clear()
-                time.sleep(5)
+                self.shutdown_event.wait(5)
                 continue
 
             defer = False
@@ -782,23 +782,12 @@ class MeshcoreHandler:
                 send_success = False
                 serial_error: Optional[Exception] = None
                 with self._lock:
-                    if self.serial_port and self.serial_port.is_open:
+                    port = self.serial_port
+                    if port and port.is_open:
                         try:
-                            self.serial_port.write(encoded_message)
-                            self.serial_port.flush()
-                            send_success = True
-                            self.routing_activity.record_forward(
-                                TO_EXTERNAL, text=item.get("payload"), channel=handoff_channel,
-                            )
-                            self.metrics.record_external_sent(
-                                len(encoded_message)
-                            )
-                            get_message_logger().log_message(
-                                item, "meshtastic_to_external"
-                            )
-                        except serial.SerialException as e:
-                            # Closed outside the lock. _close_serial takes
-                            # the same non-reentrant lock.
+                            port.write(encoded_message)
+                            port.flush()
+                        except OSError as e:
                             serial_error = e
                         except Exception as e:
                             self.logger.error(
@@ -806,11 +795,16 @@ class MeshcoreHandler:
                                 e,
                                 exc_info=True,
                             )
+                        else:
+                            send_success = True
+                            self.health_monitor.update_component(
+                                "external", HealthStatus.HEALTHY, "Serial TX sent"
+                            )
                     else:
                         self.logger.warning(
                             "Serial port disconnected before send."
                         )
-                        self._is_connected.clear()
+                        self._close_serial()
                         defer = True
 
                 if serial_error is not None:
@@ -819,13 +813,15 @@ class MeshcoreHandler:
                         self.config.serial_port,
                         serial_error,
                     )
-                    self._close_serial()
+                    self._close_serial(port)
                     defer = True
 
                 if send_success:
-                    self.health_monitor.update_component(
-                        "external", HealthStatus.HEALTHY, "Serial TX sent"
+                    self.routing_activity.record_forward(
+                        TO_EXTERNAL, text=item.get("payload"), channel=handoff_channel,
                     )
+                    self.metrics.record_external_sent(len(encoded_message))
+                    get_message_logger().log_message(item, "meshtastic_to_external")
                 elif not defer:
                     self.logger.error(
                         "Failed to send Serial message. Discarding."
@@ -839,8 +835,7 @@ class MeshcoreHandler:
                     e,
                     exc_info=True,
                 )
-                self._is_connected.clear()
-                time.sleep(5)
+                self.shutdown_event.wait(5)
             finally:
                 if defer and item:
                     try:
