@@ -6,6 +6,8 @@ Handles loading, validation, and access for the bridge configuration.
 import configparser
 import logging
 import os
+import re
+import sys
 from typing import Literal, NamedTuple, Optional, cast
 
 
@@ -298,7 +300,7 @@ def load_config(config_path: str = CONFIG_FILE) -> Optional[BridgeConfig]:
         if external_transport == "serial":
             serial_port = cfg_section.get(
                 "SERIAL_PORT", fallback=DEFAULT_CONFIG["SERIAL_PORT"]
-            )
+            ).strip()
             serial_protocol = cfg_section.get(
                 "SERIAL_PROTOCOL", fallback=DEFAULT_CONFIG["SERIAL_PROTOCOL"]
             ).lower()
@@ -359,6 +361,24 @@ def load_config(config_path: str = CONFIG_FILE) -> Optional[BridgeConfig]:
                 logger.error(
                     "Invalid integer/boolean value in MQTT configuration: %s",
                     e,
+                )
+                return None
+
+        if sys.platform.startswith("linux"):
+            legacy_ports = [
+                setting
+                for setting, port in (
+                    ("MESHTASTIC_SERIAL_PORT", meshtastic_port),
+                    ("SERIAL_PORT", serial_port),
+                )
+                if port and re.fullmatch(r"COM[0-9]+", port.removeprefix("\\\\.\\"), re.IGNORECASE)
+            ]
+            if legacy_ports:
+                logger.error(
+                    "Set %s to Linux serial device paths. Run "
+                    "'python3 -m serial.tools.list_ports -v' to list ports, "
+                    "or use the radio links under /dev/serial/by-id/.",
+                    " and ".join(legacy_ports),
                 )
                 return None
 

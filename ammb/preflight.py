@@ -343,7 +343,7 @@ def _serial_diagnostics(config: BridgeConfig) -> list[Diagnostic]:
     for label, port in ports:
         if not port:
             continue
-        if not _should_check_local_device_path(port):
+        if not Path(port).is_absolute():
             continue
         if not Path(port).exists():
             diagnostics.append(
@@ -459,12 +459,6 @@ def _mqtt_diagnostics(config: BridgeConfig) -> list[Diagnostic]:
         )
 
     return diagnostics
-
-
-def _should_check_local_device_path(port: str) -> bool:
-    if platform.system().lower().startswith("win"):
-        return False
-    return port.startswith("/dev/")
 
 
 def _raspberry_pi_model() -> str | None:
@@ -623,8 +617,9 @@ def _serial_permission_action() -> str:
             "to the configured callout node (chgrp dialer and chmod 0660)."
         )
     return (
-        "Add the user to the dialout group "
-        "(usermod -a -G dialout), then start a new login."
+        "Use stat -Lc '%G' on the serial device to find its group, "
+        "usually dialout or uucp. Add the user to that group, then start "
+        "a new login or restart the service."
     )
 
 

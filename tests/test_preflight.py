@@ -183,6 +183,40 @@ MQTT_TOPIC_OUT = ammb/out
     )
 
 
+def test_linux_preflight_rejects_legacy_com_ports(tmp_path, monkeypatch, caplog):
+    monkeypatch.setattr("ammb.config_handler.sys.platform", "linux")
+    config_path = _write_config(
+        tmp_path / "serial.ini",
+        r"""
+MESHTASTIC_SERIAL_PORT = com19
+EXTERNAL_TRANSPORT = serial
+SERIAL_PORT = \\.\COM8
+""",
+    )
+
+    report = run_preflight(str(config_path), importer=_fake_importer)
+
+    assert not report.ready
+    assert "MESHTASTIC_SERIAL_PORT and SERIAL_PORT" in caplog.text
+    assert "python3 -m serial.tools.list_ports -v" in caplog.text
+
+
+def test_linux_preflight_accepts_serial_simulator_paths(tmp_path):
+    simulator_port = tmp_path / "serial-bridge"
+    config_path = _write_config(
+        tmp_path / "serial.ini",
+        f"MESHTASTIC_SERIAL_PORT =\nEXTERNAL_TRANSPORT = serial\nSERIAL_PORT = {simulator_port}\n",
+    )
+
+    report = run_preflight(str(config_path), importer=_fake_importer)
+
+    assert report.ready
+    assert any(
+        item.title == "External serial port" and str(simulator_port) in item.detail
+        for item in report.diagnostics
+    )
+
+
 def test_preflight_names_freebsd_callout_devices(tmp_path, monkeypatch):
     monkeypatch.setattr("ammb.preflight.platform.system", lambda: "FreeBSD")
     config_path = _write_config(

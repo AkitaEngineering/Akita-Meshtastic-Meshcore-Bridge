@@ -6,14 +6,13 @@
 # --- Meshtastic Settings ---
 
 # Serial port for the Meshtastic device.
-# Find the correct port for your system (e.g., check Device Manager on Windows,
-# or run 'meshtastic --port list').
-# Example Linux: /dev/ttyUSB0 or /dev/ttyACM0
-# Example Windows: COM3
+# On Linux, run 'python3 -m serial.tools.list_ports -v' to identify your radio.
+# Prefer its /dev/serial/by-id/ link when available.
+# Example Linux USB: /dev/ttyACM0 or /dev/ttyUSB0
 # Example FreeBSD/OpenBSD USB serial callout: /dev/cuaU0
 # Example FreeBSD on-board UART callout: /dev/cuau0
 # NetBSD USB serial uses a callout node such as /dev/dtyU0.
-MESHTASTIC_SERIAL_PORT = /dev/ttyUSB0
+MESHTASTIC_SERIAL_PORT = /dev/ttyACM0
 
 
 # --- External Network Interface Settings ---
@@ -29,14 +28,14 @@ EXTERNAL_TRANSPORT = serial
 # These settings are USED ONLY if EXTERNAL_TRANSPORT = serial
 
 # Serial port for the external device (e.g., MeshCore).
-# Example Linux: /dev/ttyS0
+# Example Linux USB: /dev/ttyACM1 or /dev/ttyUSB1
+# Example Linux built-in UART: /dev/ttyS0
 # Example Raspberry Pi 3 or 4 GPIO header: /dev/serial0
 # Example Raspberry Pi 5 GPIO header: /dev/ttyAMA0
-# Example Windows: COM4, COM5
 # Example FreeBSD/OpenBSD USB serial callout: /dev/cuaU1
 # Example FreeBSD on-board UART callout: /dev/cuau1
 # Example NetBSD callout devices include /dev/dtyU1 for USB and /dev/dty00 for UART.
-SERIAL_PORT = /dev/ttyS0
+SERIAL_PORT = /dev/ttyACM1
 
 # Baud rate for the serial connection. MUST match the device's setting.
 # Common values: 9600, 19200, 38400, 57600, 115200.

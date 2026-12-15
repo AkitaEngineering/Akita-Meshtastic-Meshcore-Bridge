@@ -6,7 +6,7 @@
 
 This bridge enables interoperability, allowing messages, sensor data (with appropriate translation), and potentially other information to flow between Meshtastic and devices connected via Serial (like MeshCore) or platforms integrated with MQTT.
 
-It runs on Linux, Windows, FreeBSD, NetBSD, and OpenBSD. Linux support includes Raspberry Pi 3, Pi 4, and Pi 5. Serial device names and the service manager differ by system. See [DEPLOYMENT.md](DEPLOYMENT.md).
+AMMB targets Linux, including Raspberry Pi 3, Pi 4, and Pi 5. FreeBSD, NetBSD, and OpenBSD deployment instructions are also available. See [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ---
 
@@ -41,12 +41,12 @@ It runs on Linux, Windows, FreeBSD, NetBSD, and OpenBSD. Linux support includes 
     cd Akita-Meshtastic-Meshcore-Bridge
 
 ### Set up Environment
-    python -m venv venv
-    source venv/bin/activate  # or .\venv\Scripts\activate on Windows
+    python3 -m venv venv
+    source venv/bin/activate
     pip install -r requirements.txt
 
 ### Configure
-Copy `examples/config.ini.example` to `config.ini` and edit it.
+Copy `examples/config.ini.example` to `config.ini` and edit it. On Linux, run `python3 -m serial.tools.list_ports -v` to identify your radios. Use the links under `/dev/serial/by-id/` when available so each setting stays tied to the same radio.
 
 - **For MeshCore (Companion USB):**  
   Set `EXTERNAL_TRANSPORT = serial` and `SERIAL_PROTOCOL = companion_radio`.

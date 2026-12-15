@@ -7,10 +7,11 @@ import json
 import random
 import threading
 import time
+from argparse import ArgumentParser
 
 import serial
 
-SIMULATOR_PORT = "/dev/ttyS1"
+SIMULATOR_PORT = "/tmp/ammb-serial-simulator"
 BAUD_RATE = 9600
 SEND_PERIODIC_SENSOR_DATA = True
 SENSOR_INTERVAL_S = 15
@@ -72,6 +73,9 @@ def periodic_sender():
 
 def main():
     global serial_port
+    parser = ArgumentParser(description="Simulate a MeshCore serial device over a Linux pseudo-terminal.")
+    parser.add_argument("--port", default=SIMULATOR_PORT, help="Simulator end of the pseudo-terminal pair.")
+    args = parser.parse_args()
     print("--- Meshcore Simulator ---")
     reader = threading.Thread(target=serial_reader, daemon=True)
     reader.start()
@@ -83,18 +87,19 @@ def main():
         if not serial_port or not serial_port.is_open:
             try:
                 serial_port = serial.Serial(
-                    SIMULATOR_PORT, BAUD_RATE, timeout=0.5
+                    args.port, BAUD_RATE, timeout=0.5
                 )
-                print(f"[Main] Opened {SIMULATOR_PORT}")
-            except Exception:
-                time.sleep(5)
+                print(f"[Main] Opened {args.port}")
+            except serial.SerialException as exc:
+                print(f"[Main] Waiting for {args.port}: {exc}")
+                shutdown_event.wait(5)
                 continue
         try:
             user_input = input()
             if user_input:
                 msg = user_input.encode("utf-8") + b"\n"
                 serial_port.write(msg)
-        except KeyboardInterrupt:
+        except (EOFError, KeyboardInterrupt):
             break
 
     shutdown_event.set()

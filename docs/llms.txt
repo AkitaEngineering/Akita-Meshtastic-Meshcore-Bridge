@@ -4,7 +4,7 @@
 
 The Meshtastic side uses a radio connected to the host over serial. For the MeshCore companion route, select the serial transport with the companion_radio protocol. MQTT mode can ingest LetsMesh PACKET JSON published by MeshCore Observer firmware and publish MeshCore GRP_TXT packets for MQTT clients. An observer's RF-to-MQTT uplink does not transmit bridge output onto LoRa.
 
-AMMB requires Python 3.10 or newer and supports Linux, Windows, FreeBSD, NetBSD, and OpenBSD. Linux support includes Raspberry Pi 3, 4, and 5. It offers a terminal command center and an optional monitoring REST API.
+AMMB requires Python 3.10 or newer and supports Linux, FreeBSD, NetBSD, and OpenBSD. Linux support includes Raspberry Pi 3, 4, and 5. It offers a terminal command center and an optional monitoring REST API.
 
 ## Project
 

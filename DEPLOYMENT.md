@@ -10,7 +10,7 @@ Operator guides: [Usage](docs/usage.md), [Configuration](docs/configuration.md),
 - Python 3.10+ (recommended: 3.11 or 3.12)
 - All hardware connected and serial ports identified
 - MQTT broker (if using MQTT transport)
-- A dedicated OS user that can access the serial devices. Linux uses the `dialout` group. The BSD instructions below use `dialer`.
+- A dedicated OS user that can access the serial devices. On Linux, find the assigned group with `stat -Lc '%G' /dev/ttyACM0`, using your device path. Common groups include `dialout` and `uucp`. The BSD instructions below use `dialer`.
 
 ## Installation
 1. Clone the repository:
@@ -20,10 +20,7 @@ Operator guides: [Usage](docs/usage.md), [Configuration](docs/configuration.md),
    ```
 2. Create and activate a virtual environment:
    ```sh
-   python -m venv .venv
-   # Windows:
-   .venv\Scripts\activate
-   # Linux, macOS, and BSD:
+   python3 -m venv .venv
    . .venv/bin/activate
    ```
 3. Install dependencies:
@@ -34,7 +31,7 @@ Operator guides: [Usage](docs/usage.md), [Configuration](docs/configuration.md),
 ## Configuration
 - Copy `examples/config.ini.example` to the config path for the service, or to `config.ini` in the working directory.
   Linux systemd and OpenBSD rc.d use `/etc/ammb/config.ini`. FreeBSD rc.d uses `/usr/local/etc/ammb/config.ini`. NetBSD rc.d uses `/usr/pkg/etc/ammb/config.ini`.
-- Set the correct serial port, baud rate, MQTT, and API settings.
+- Set the serial device paths, baud rate, MQTT, and API settings. On Linux, run `python3 -m serial.tools.list_ports -v` to identify the radios. Use `/dev/serial/by-id/` links where available. USB radios typically appear as `/dev/ttyACM*` or `/dev/ttyUSB*`.
 - Ensure `SERIAL_PROTOCOL` matches your device (`companion_radio` for MeshCore USB).
 - For production MQTT, enable TLS (`MQTT_TLS_ENABLED = True`) and set credentials.
 - If the REST API is enabled, set `API_TOKEN` and keep `API_HOST = 127.0.0.1` unless you terminate TLS at a reverse proxy.
@@ -64,7 +61,7 @@ python run_bridge_tui.py --check --config /etc/ammb/config.ini
 A unit file lives at `packaging/ammb.service`.
 
 1. Copy the application to `/opt/ammb` and the unit to `/etc/systemd/system/ammb.service`.
-2. Create user `ammb` and add it to `dialout`.
+2. Create the `ammb` user and add it to the groups that own its serial devices. The service uses the groups configured for that user.
 3. Install the venv and config as referenced in the unit.
 4. Enable and start:
 
@@ -238,7 +235,7 @@ Read logs with `tail -f /var/log/daemon`. Set `MESSAGE_LOG_FILE` to an absolute 
 - To update, pull the latest code, reinstall requirements if needed, and restart the service.
 
 ## Troubleshooting
-- **Serial port access denied.** Ensure no other process is using the port. On Linux the service user belongs to `dialout`. On FreeBSD and OpenBSD it belongs to `dialer` and uses a callout node (`/dev/cuaU*` or FreeBSD `/dev/cuau*`). On NetBSD use a `/dev/dty*` callout node and grant `dialer` read/write access as shown above.
+- **Serial port access denied.** Ensure no other process is using the port. On Linux check the device group with `stat -Lc '%G'` and grant the service user membership. On FreeBSD and OpenBSD it belongs to `dialer` and uses a callout node (`/dev/cuaU*` or FreeBSD `/dev/cuau*`). On NetBSD use a `/dev/dty*` callout node and grant `dialer` read/write access as shown above.
 - **No messages/events:** Check device connection and config. Enable debug logging for more details.
 - **API 401:** An `API_TOKEN` is configured. Send `Authorization: Bearer <token>` or `X-API-Token`.
 

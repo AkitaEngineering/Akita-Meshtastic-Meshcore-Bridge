@@ -7,7 +7,7 @@ This guide provides instructions for setting up a development environment, runni
 ## Setting Up Development Environment
 
 Use Python 3.10 or newer for development and test runs. Runtime support is
-Python 3.10+ on Linux, Windows, FreeBSD, NetBSD, and OpenBSD. Linux support
+Python 3.10+ on Linux, FreeBSD, NetBSD, and OpenBSD. Linux support
 includes Raspberry Pi 3, Pi 4, and Pi 5. CI runs 3.10, 3.11, and 3.12 on Linux.
 The dev toolchain requires
 `pytest` 9.0.3+ to address CVE-2025-71176.
@@ -20,9 +20,8 @@ The dev toolchain requires
 
 2. **Create and activate a Python virtual environment:**
    ```bash
-   python -m venv venv
-   # On Windows: .\venv\Scripts\activate
-   # On Linux/macOS: source venv/bin/activate
+   python3 -m venv venv
+   source venv/bin/activate
    ```
    Using a virtual environment isolates project dependencies.
 
@@ -124,6 +123,25 @@ The project uses `pytest` for automated testing.
    ```
 
    If the command center exits with an unhandled error, inspect `ammb_tui_crash.log` in the project root.
+
+## Linux Serial Simulator
+
+Use a Linux pseudo-terminal pair to test the newline-delimited JSON transport. The sample config uses a Meshtastic USB radio on one side and the simulator on the external serial side.
+
+Create the virtual serial pair with `socat` and leave it running.
+
+```sh
+socat -d -d PTY,raw,echo=0,link=/tmp/ammb-serial-bridge PTY,raw,echo=0,link=/tmp/ammb-serial-simulator
+```
+
+Run the simulator and the bridge in separate terminals with the project environment active.
+
+```sh
+python3 examples/meshcore_simulator.py
+python3 run_bridge_tui.py --config examples/config.local.serial.ini
+```
+
+Adjust the sample config if your Meshtastic radio uses a different device path. If you name the pseudo-terminals differently, set `SERIAL_PORT` to the bridge end and give the simulator the other end with `--port`.
 
 ## Code Style and Linting
 
