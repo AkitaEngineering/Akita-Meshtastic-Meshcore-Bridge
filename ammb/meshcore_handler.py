@@ -246,6 +246,7 @@ class MeshcoreHandler:
         """Record the transition while holding the port lock."""
         if not self._is_connected.is_set():
             self.metrics.record_external_connection()
+            self.routing_activity.record_link("Serial link", True)
             self.health_monitor.update_component("external", HealthStatus.HEALTHY, "Serial port open")
             self._is_connected.set()
 
@@ -491,6 +492,8 @@ class MeshcoreHandler:
                     )
             if was_connected:
                 self.metrics.record_external_disconnection()
+                if not self.shutdown_event.is_set():
+                    self.routing_activity.record_link("Serial link", False)
                 self.health_monitor.update_component("external", HealthStatus.UNHEALTHY, "Disconnected")
 
     def _serial_receiver_loop(self):
@@ -563,6 +566,7 @@ class MeshcoreHandler:
                         if self._protocol_name == "companion_radio" and "payload" not in decoded_msg:
                             self.logger.debug("Skipping non-message companion frame.")
                             continue
+                        self.routing_activity.record_received(TO_MESHTASTIC)
                         probe_text = decoded_msg.get("payload")
                         if self._protocol_name == "companion_radio":
                             kind = decoded_msg.get("companion_kind")
@@ -598,7 +602,8 @@ class MeshcoreHandler:
                                 "serial_receiver"
                             )
                             self.routing_activity.record_issue(
-                                TO_MESHTASTIC, "Skipped", "Serial receive rate limit", text=probe_text,
+                                TO_MESHTASTIC, "Skipped", "Serial receive rate limit",
+                                text=probe_text, category="rate_limited",
                             )
                             continue
 
@@ -637,7 +642,7 @@ class MeshcoreHandler:
                                     self.routing_activity.record_issue(
                                         TO_MESHTASTIC, "Skipped",
                                         f"Serial channel mismatch (expected ch {meshcore_channel})",
-                                        text=text_payload_str,
+                                        text=text_payload_str, category="filtered",
                                     )
                                     continue
                                 channel_index = meshtastic_channel
@@ -903,7 +908,7 @@ class MeshcoreHandler:
                 self.routing_activity.record_issue(
                     TO_EXTERNAL, "Skipped",
                     f"Meshtastic channel mismatch (expected ch {meshtastic_channel})",
-                    text=item.get("payload"),
+                    text=item.get("payload"), category="filtered",
                 )
                 return None
             channel_idx = meshcore_channel

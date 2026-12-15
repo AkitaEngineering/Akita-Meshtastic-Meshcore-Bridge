@@ -15,7 +15,7 @@ import json
 import struct
 import threading
 import time
-from collections import deque
+from collections import Counter, deque
 from queue import Queue
 from unittest.mock import MagicMock, PropertyMock, patch, call
 
@@ -275,6 +275,19 @@ def test_verify_route_with_mapped_serial_radios_and_filtered_message():
         assert not verification.snapshot().legs[1].confirmed_at
         verification.confirm(inbound.code)
         assert all(leg.confirmed_at for leg in verification.snapshot().legs)
+        snapshot = bridge.history.snapshot()
+        counts = Counter()
+        for sample in snapshot.samples:
+            counts.update(sample.counts)
+        assert counts == {
+            "received_to_external": 1,
+            "received_to_meshtastic": 2,
+            "forwarded_to_external": 1,
+            "forwarded_to_meshtastic": 1,
+            "filtered": 1,
+        }
+        assert sum(event.kind == "verification" for event in snapshot.events) == 2
+        assert outbound.code not in repr(snapshot) and inbound.code not in repr(snapshot)
     finally:
         bridge.stop()
 

@@ -8,7 +8,8 @@ from datetime import datetime
 from threading import Lock
 
 from .config_handler import BridgeConfig
-from .route_verification import RouteDirection, RouteVerification
+from .history import BridgeHistory
+from .route_verification import TO_EXTERNAL, RouteDirection, RouteVerification
 
 
 def serial_channel_pair(config: BridgeConfig) -> tuple[int, int] | None:
@@ -102,24 +103,45 @@ class RoutingActivity:
 
     MAX_NODES = 256
 
-    def __init__(self) -> None:
+    def __init__(self, history: BridgeHistory | None = None) -> None:
         self._lock = Lock()
-        self.verification = RouteVerification()
+        self.history = history
+        self.verification = RouteVerification(on_confirmation=self._record_confirmation)
         self._forwarded: dict[RouteDirection, datetime] = {}
         self._issues: dict[RouteDirection, RouteIssue] = {}
         self._nodes: dict[tuple[str, str], NodeActivity] = {}
         self._meshtastic_channels: dict[int, str] = {}
         self._serial_protocol: str | None = None
 
+    @staticmethod
+    def _destination(direction: RouteDirection) -> str:
+        return "external" if direction == TO_EXTERNAL else "Meshtastic"
+
+    def _record_confirmation(self, direction: RouteDirection) -> None:
+        if self.history is not None:
+            self.history.record_event("verification", f"Reception confirmed toward {self._destination(direction)}")
+
+    def record_link(self, link: str, connected: bool) -> None:
+        if self.history is not None:
+            self.history.record_link(link, connected)
+
+    def record_received(self, direction: RouteDirection) -> None:
+        if self.history is not None:
+            self.history.count(f"received_{direction}")
+
     def record_forward(
         self, direction: RouteDirection, *, text: object = None, channel: int | None = None,
     ) -> None:
         with self._lock:
             self._forwarded[direction] = datetime.now()
+        if self.history is not None:
+            self.history.count(f"forwarded_{direction}")
         if text is not None:
             self.verification.handoff(direction, text, channel)
 
-    def record_issue(self, direction: RouteDirection, status: str, reason: str, *, text: object = None) -> None:
+    def record_issue(
+        self, direction: RouteDirection, status: str, reason: str, *, text: object = None, category: str | None = None,
+    ) -> None:
         if text is not None:
             self.verification.record_issue(direction, text, reason)
         with self._lock:
@@ -132,6 +154,8 @@ class RoutingActivity:
             ):
                 return
             self._issues[direction] = RouteIssue(datetime.now(), status, reason)
+        if self.history is not None:
+            self.history.record_issue(category or status.lower(), f"To {self._destination(direction)} · {reason}")
 
     def set_meshtastic_channels(self, channels: dict[int, str]) -> None:
         with self._lock:

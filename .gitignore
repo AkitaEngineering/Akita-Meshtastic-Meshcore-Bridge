@@ -44,6 +44,7 @@ logs/
 *.jsonl
 *.jsonl.[0-9]*
 ammb_tui_crash.log
+ammb-history.sqlite3*
 
 # --- Python ---
 __pycache__/

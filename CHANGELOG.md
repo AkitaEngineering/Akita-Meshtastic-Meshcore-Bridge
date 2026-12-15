@@ -1,8 +1,12 @@
 # Changelog - Major Enhancements
 
-**Last Updated: December 7, 2026**
+**Last Updated: December 14, 2026**
 
 ## Unreleased
+
+### December 14, 2026
+- Added Bridge History to the Command Center with queue peaks, per-minute traffic, link and routing events, and operator-confirmed receipts. Optional SQLite retention survives bridge restarts and supports headless JSON export.
+- Added the effective route and forwarding outcomes to the dashboard, plus Last Heard and the two-way Verify Route workflow.
 
 ### December 7, 2026
 - Added NetBSD deployment support, including an rc.d service in the wheel and preflight hints for `/dev/dtyU*`, `/dev/dty00`, and `dialer` permissions.

@@ -352,6 +352,7 @@ code { font: .86em var(--mono); }
   border-radius: 10px;
   background: #fffbf5;
 }
+.screenshot-history { grid-column: 1 / -1; justify-self: center; width: min(100%, 760px); }
 .screenshot-link { display: block; position: relative; background: var(--plum); }
 .screenshot-link:focus-visible { outline-color: var(--amber); outline-offset: -4px; }
 .screenshot-link img { width: 100%; }

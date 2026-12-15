@@ -25,6 +25,8 @@ AMMB targets Linux, including Raspberry Pi 3, Pi 4, and Pi 5. FreeBSD, NetBSD, a
 - **Health Monitoring:** Real-time health status tracking for all bridge components
 - **Metrics Collection:** Comprehensive statistics on messages, connections, and performance
 - **Full-Screen Command Center:** Textual-based terminal UI with live bridge state, metrics, health, queue depth, event feed, and log tail
+- **Bridge History:** Queue peaks and per-minute traffic charts aligned with connection events. Optional SQLite retention keeps history across restarts.
+- **Verify Route:** Track a test message through the bridge and record reception on a separate destination radio.
 - **Message Validation:** Automatic validation and sanitization of all messages
 - **Rate Limiting:** Configurable per-window rate limiting to prevent message flooding
 - **MQTT TLS/SSL Support:** Secure MQTT connections with TLS/SSL encryption
@@ -90,16 +92,20 @@ The command center uses the same `config.ini` as the synchronous bridge and adds
   - config selection via `--config /path/to/config.ini` or the `AMMB_CONFIG` environment variable
   - redacted config inspection with `--print-config`
   - live bridge state, queue depth, and connection visibility
+  - the effective route, the last handoff in each direction, and the latest forwarding issue
   - a full-screen health and metrics dashboard
   - recent events and a scrolling log tail
-  - keyboard shortcuts: `S` start/stop, `R` restart, `M` reset metrics, `P` pause logs, `C` clear logs, `Q` quit
+  - `H` for History, `V` for Verify Route, and `N` for Last Heard. These views also open from the top of the dashboard.
+  - runtime shortcuts `S` to start or stop, `R` to restart, `M` to reset metrics, `P` to pause logs, `C` to clear logs, and `Q` to quit
   - crash reports written to `ammb_tui_crash.log` if the dashboard hits an unhandled startup/runtime exception
 
 ![Command center for a serial MeshCore companion radio](docs/images/command-center.png)
 
 ![Command center for MeshCore observer MQTT](docs/images/command-center-mqtt.png)
 
-These pictures are the real Textual command center with sample bridge state, so the layout is visible without a radio attached. A tall terminal shows the log tail and the full configuration panel.
+![Bridge History showing queue peaks, per-minute traffic, and link events](docs/images/command-center-history.png)
+
+These screenshots show the Command Center with sample traffic. A tall terminal shows more of the log tail and configuration panel. Set `HISTORY_DB_FILE` to retain bridge history and use `python3 run_bridge_tui.py --history 24` to export 24 hours without opening the radios. [Bridge History guide](docs/usage.md#bridge-history)
 
 Use `run_bridge.py` under a process manager for unattended production. Use the command center when an operator is present. `run_bridge_async.py` runs the same bidirectional bridge and can host FastAPI in-process so `/api/*` sees live metrics.
 

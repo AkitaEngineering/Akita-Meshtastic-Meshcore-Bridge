@@ -166,7 +166,7 @@
         <article class="feature">
           <span class="feature-icon" aria-hidden="true"><span class="feature-terminal">&gt;_</span></span>
           <h3>Terminal and REST monitoring</h3>
-          <p>Watch queue depth, connection health, message counts, and logs in the command center. For unattended operation, run the bridge headlessly and enable the optional REST API for health and metrics.</p>
+          <p>See the effective route, connection health, and forwarding outcomes in the Command Center. The development branch adds an hour of charts and link events, plus a two-way route test. The optional REST API reports live health and metrics for headless operation.</p>
         </article>
       </div>
     </section>
@@ -175,22 +175,29 @@
       <div class="wrap section">
         <header class="section-heading split-heading">
           <h2 id="screens-heading">Inside the command center.</h2>
-          <p>These screenshots show the real terminal interface with sample bridge activity. Open either image to see the logs and configuration at full size.</p>
+          <p>These screenshots show the development branch with sample bridge activity. Select an image to open it at full size.</p>
         </header>
         <div class="screenshot-grid">
           <figure class="screenshot">
             <a class="screenshot-link" href="images/command-center.png" aria-label="View MeshCore Companion USB screenshot">
-              <img src="images/command-center.png" width="1760" height="1273" loading="lazy" decoding="async" alt="AMMB command center in serial mode showing a healthy MeshCore companion connection, message-flow counts, and the log tail">
+              <img src="images/command-center.png" width="2336" height="1954" loading="lazy" decoding="async" alt="AMMB Command Center showing a MeshCore companion channel route, forwarding outcomes, link health, and message counts">
               <span class="expand-icon" aria-hidden="true">↗</span>
             </a>
             <figcaption><h3>MeshCore Companion USB</h3><p>Channel forwarding and companion-radio events.</p></figcaption>
           </figure>
           <figure class="screenshot">
             <a class="screenshot-link" href="images/command-center-mqtt.png" aria-label="View MeshCore Observer MQTT screenshot">
-              <img src="images/command-center-mqtt.png" width="1760" height="1273" loading="lazy" decoding="async" alt="AMMB command center in MQTT mode showing broker connectivity, observer packet activity, and messages received and sent">
+              <img src="images/command-center-mqtt.png" width="2336" height="1954" loading="lazy" decoding="async" alt="AMMB Command Center showing MQTT broker health, observer publish outcomes, and messages received and sent">
               <span class="expand-icon" aria-hidden="true">↗</span>
             </a>
             <figcaption><h3>MeshCore Observer MQTT</h3><p>Broker health, observer packets, and publish activity.</p></figcaption>
+          </figure>
+          <figure class="screenshot screenshot-history">
+            <a class="screenshot-link" href="images/command-center-history.png" aria-label="View Bridge History screenshot">
+              <img src="images/command-center-history.png" width="1263" height="1075" loading="lazy" decoding="async" alt="Bridge History charts showing a queue spike during a serial disconnect, a traffic recovery, and later operator-confirmed receipts">
+              <span class="expand-icon" aria-hidden="true">↗</span>
+            </a>
+            <figcaption><h3>Bridge History</h3><p>Press <kbd>H</kbd> to line up queue peaks, per-minute traffic, and connection events across the last hour.</p></figcaption>
           </figure>
         </div>
       </div>

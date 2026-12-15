@@ -7,11 +7,14 @@ Meshcore Bridge.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
+import sqlite3
 import sys
 import traceback
 from argparse import ArgumentParser
+from dataclasses import asdict
 from datetime import datetime
 from importlib import import_module
 from pathlib import Path
@@ -20,6 +23,7 @@ project_root = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, project_root)
 
 from ammb.config_handler import resolve_config_path
+from ammb.history import read_history
 from ammb.preflight import (
     RUNTIME_DEPENDENCIES,
     TUI_DEPENDENCIES,
@@ -75,6 +79,10 @@ def build_parser() -> ArgumentParser:
         action="store_true",
         help="Print a redacted config summary and exit.",
     )
+    parser.add_argument(
+        "--history", nargs="?", type=int, const=1, metavar="HOURS",
+        help="Print retained history as JSON without starting the bridge (default: one hour).",
+    )
     return parser
 
 
@@ -110,7 +118,7 @@ def main(argv: list[str] | None = None) -> int:
         print(format_preflight_report(report))
         return 0 if report.ready else 1
 
-    if args.print_config:
+    if args.print_config or args.history is not None:
         from ammb.config_handler import load_config
 
         config = load_config(os.path.abspath(args.config))
@@ -120,7 +128,22 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
             )
             return 1
-        print_config_summary(config)
+        if args.history is not None:
+            if args.history < 1:
+                print("ERROR: History duration must be at least one hour.", file=sys.stderr)
+                return 1
+            if not config.history_db_file:
+                print("ERROR: Set HISTORY_DB_FILE to retain bridge history.", file=sys.stderr)
+                return 1
+            try:
+                hours = min(args.history, config.history_retention_hours)
+                history = read_history(Path(config.history_db_file), hours * 60)
+            except (OSError, sqlite3.Error, TypeError, ValueError) as exc:
+                print(f"ERROR: Could not read retained history: {exc}", file=sys.stderr)
+                return 1
+            print(json.dumps(asdict(history), indent=2))
+        else:
+            print_config_summary(config)
         return 0
 
     missing = check_runtime_dependencies()

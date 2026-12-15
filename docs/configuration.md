@@ -255,6 +255,17 @@ These settings are only used when `EXTERNAL_TRANSPORT = mqtt`.
     * **Required:** No
     * **Default:** `5`
 
+### Bridge History
+
+The Command Center shows the last hour of sampled queue peaks, per-minute counts, and operational events. History stores aggregate counts and event descriptions. It excludes message text and verification codes.
+
+* **`HISTORY_DB_FILE`**
+    * **Description:** Optional SQLite file for keeping bridge history across restarts. Paths are relative to the configuration file unless given as absolute paths. Set this to a path writable by the bridge user for unattended operation.
+    * **Default:** (empty, one hour in memory)
+* **`HISTORY_RETENTION_HOURS`**
+    * **Description:** Number of hours to keep on disk when history persistence is enabled.
+    * **Default:** `168` (seven days)
+
 ### Meshtastic Reconnect
 
 * **`MESHTASTIC_RETRY_ON_BOOT`**

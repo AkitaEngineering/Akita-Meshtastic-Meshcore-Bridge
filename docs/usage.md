@@ -88,6 +88,7 @@ Notes:
 When `python run_bridge_tui.py` starts successfully, the terminal is replaced with a full-screen dashboard instead of scrolling startup logs. The command center shows:
 
 * Bridge state, uptime, and queue depth
+* The effective route, each direction’s last successful handoff, and the latest forwarding issue
 * Component health for Meshtastic and the external transport
 * Message-flow metrics and connection counters
 * A control surface for start, stop, restart, and metric reset actions
@@ -100,7 +101,12 @@ Keyboard shortcuts inside the dashboard:
 * `M`: Reset metrics
 * `P`: Pause or resume the log tail
 * `C`: Clear the in-app log buffer
-* `Q`: Quit the command center
+* `H`: Open Bridge History
+* `V`: Open Verify Route
+* `N`: Open Last Heard
+* `Q`: Quit the Command Center
+
+You can also open History, Verify Route, and Last Heard from the top of the dashboard.
 
 ![Command center for a serial MeshCore companion radio](images/command-center.png)
 
@@ -109,6 +115,18 @@ Keyboard shortcuts inside the dashboard:
 These pictures are the real Textual UI with sample bridge state. Use a tall terminal so the log tail and configuration panel stay on screen with the overview, health, and traffic panels.
 
 If the command center hits an unhandled startup or runtime exception, the launcher prints an error and writes a crash report to `ammb_tui_crash.log` in the project root.
+
+### Bridge History
+
+Press `H` to see the last hour of queue peaks, traffic counts, and events on a shared timeline. Queue depth is sampled once per second. The traffic chart shows ingress, local handoffs, drops, channel filtering, and rate limits per minute. Dots mark zero activity and blanks mark gaps in sampling. A vertical line marks a link change. A diamond marks another event, such as an operator-confirmed receipt.
+
+![Bridge History showing queue peaks, traffic, and the event timeline](images/command-center-history.png)
+
+To keep history across restarts, set `HISTORY_DB_FILE` in the configuration. For a Linux service, use an absolute path in a directory writable by the service user, such as `/var/lib/ammb/ammb-history.sqlite3`. The bridge retains seven days by default. Inspect the last 24 hours on a headless host without opening the radio ports:
+
+```sh
+python3 run_bridge_tui.py --config /etc/ammb/config.ini --history 24
+```
 
 ### Verify a Radio Route
 
@@ -119,6 +137,10 @@ With the bridge running in the Command Center, press `V` and choose **New test**
 3. On a separate radio on the destination mesh, read the code from the received message. Enter that code in **Record receipt**. Repeat for the other direction.
 
 The Command Center records each operator-confirmed receipt separately. A code can be confirmed during its five-minute test window. If reception is still unverified, the trace shows the last completed step and any reason the bridge skipped or delayed the message.
+
+### Last Heard
+
+Press `N` to see when AMMB last heard from nodes. The list shows separate ages for adverts and messages. Meshtastic observations come from node information broadcasts and text messages. MeshCore Companion USB supplies contacts, adverts, and contact messages with identifiable senders.
 
 ### Async Runtime
 

@@ -113,6 +113,7 @@ class MeshtasticHandler:
                     )
                     self._is_connected.set()
                     self.metrics.record_meshtastic_connection()
+                    self.routing_activity.record_link("Meshtastic", True)
                     self.health_monitor.update_component(
                         "meshtastic", HealthStatus.HEALTHY, "Connected"
                     )
@@ -123,6 +124,7 @@ class MeshtasticHandler:
                     )
                     self._is_connected.set()
                     self.metrics.record_meshtastic_connection()
+                    self.routing_activity.record_link("Meshtastic", True)
                     self.health_monitor.update_component(
                         "meshtastic",
                         HealthStatus.DEGRADED,
@@ -164,6 +166,7 @@ class MeshtasticHandler:
                 self.my_node_id = None
                 self._is_connected.clear()
                 self.metrics.record_meshtastic_disconnection()
+                self.routing_activity.record_link("Meshtastic", False)
                 self.health_monitor.update_component(
                     "meshtastic",
                     HealthStatus.UNHEALTHY,
@@ -226,6 +229,7 @@ class MeshtasticHandler:
             return
         self._is_connected.clear()
         self.metrics.record_meshtastic_disconnection()
+        self.routing_activity.record_link("Meshtastic", False)
         self.health_monitor.update_component(
             "meshtastic", HealthStatus.UNHEALTHY, "Connection lost; reconnecting"
         )
@@ -363,6 +367,7 @@ class MeshtasticHandler:
                 return
 
             if translated_payload is not None:
+                self.routing_activity.record_received(TO_EXTERNAL)
                 channel = packet.get("channel", 0) or 0
                 self.routing_activity.verification.receive(TO_EXTERNAL, translated_payload, channel)
                 external_message = {
@@ -497,7 +502,8 @@ class MeshtasticHandler:
                         "meshtastic_sender"
                     )
                     self.routing_activity.record_issue(
-                        TO_MESHTASTIC, "Skipped", "Meshtastic send rate limit", text=item.get("text"),
+                        TO_MESHTASTIC, "Skipped", "Meshtastic send rate limit",
+                        text=item.get("text"), category="rate_limited",
                     )
                     continue
 

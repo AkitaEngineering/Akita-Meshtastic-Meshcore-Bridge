@@ -88,6 +88,9 @@ class BridgeConfig(NamedTuple):
     mqtt_origin_name: Optional[str] = None
     mqtt_origin_id: Optional[str] = None
 
+    history_db_file: Optional[str] = None
+    history_retention_hours: int = 168
+
 
 CONFIG_FILE = "config.ini"
 
@@ -127,6 +130,8 @@ DEFAULT_CONFIG = {
     "MESSAGE_LOG_FILE": "",
     "MESSAGE_LOG_MAX_MB": "10",
     "MESSAGE_LOG_MAX_BACKUPS": "5",
+    "HISTORY_DB_FILE": "",
+    "HISTORY_RETENTION_HOURS": "168",
     "API_TOKEN": "",
     "MESHTASTIC_RETRY_ON_BOOT": "True",
     "MESHTASTIC_RETRY_DELAY_S": "10",
@@ -471,6 +476,12 @@ def load_config(config_path: str = CONFIG_FILE) -> Optional[BridgeConfig]:
         message_log_max_backups = _positive_int(
             cfg_section, "MESSAGE_LOG_MAX_BACKUPS", 5
         )
+        history_db_file = cfg_section.get("HISTORY_DB_FILE", fallback="").strip() or None
+        if history_db_file:
+            history_db_file = os.path.abspath(
+                os.path.join(os.path.dirname(config_path), os.path.expanduser(history_db_file))
+            )
+        history_retention_hours = _positive_int(cfg_section, "HISTORY_RETENTION_HOURS", 168)
         api_token = cfg_section.get("API_TOKEN", fallback="").strip() or None
         meshtastic_retry_on_boot = cfg_section.getboolean(
             "MESHTASTIC_RETRY_ON_BOOT", fallback=True
@@ -562,6 +573,8 @@ def load_config(config_path: str = CONFIG_FILE) -> Optional[BridgeConfig]:
             meshcore_include_public=meshcore_include_public,
             mqtt_origin_name=mqtt_origin_name,
             mqtt_origin_id=mqtt_origin_id,
+            history_db_file=history_db_file,
+            history_retention_hours=history_retention_hours,
         )
         # Never log the NamedTuple itself: it contains MQTT and API secrets.
         logger.debug(

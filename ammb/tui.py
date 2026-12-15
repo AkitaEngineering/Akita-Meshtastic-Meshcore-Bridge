@@ -17,6 +17,7 @@ from rich import box
 from rich.columns import Columns
 from rich.console import Group, RenderableType
 from rich.panel import Panel
+from rich.style import Style
 from rich.table import Table
 from rich.text import Text
 from textual.app import App, ComposeResult
@@ -28,6 +29,8 @@ from textual.widgets import Button, Footer, Header, RichLog, Static
 from . import Bridge
 from .config_handler import BridgeConfig
 from .health import get_health_monitor
+from .history import HistorySnapshot
+from .history_screen import HistoryScreen
 from .metrics import get_metrics
 from .route_verification import TO_EXTERNAL, TO_MESHTASTIC
 from .routing import RoutingActivity, RoutingSnapshot, describe_route
@@ -362,6 +365,11 @@ class BridgeController:
             activity = getattr(self._bridge, "routing_activity", None)
             return activity if isinstance(activity, RoutingActivity) else None
 
+    def history_snapshot(self) -> HistorySnapshot:
+        with self._lock:
+            history = getattr(self._bridge, "history", None)
+        return history.snapshot() if history is not None else HistorySnapshot()
+
     def snapshot(self) -> BridgeSnapshot:
         """Return the current controller state for rendering."""
         with self._lock:
@@ -489,7 +497,10 @@ def build_config_rows(config: BridgeConfig) -> list[tuple[str, str]]:
             ),
         ),
         ("Message Log", config.message_log_file or "disabled"),
+        ("History", config.history_db_file or "Last hour in memory"),
     ]
+    if config.history_db_file:
+        rows.append(("History Retention", f"{config.history_retention_hours} h"))
 
     if config.external_transport == "serial":
         rows.extend(
@@ -599,7 +610,7 @@ def _metric_card(
         body,
         title=title,
         border_style=border_style,
-        padding=(1, 2),
+        padding=(0, 1),
         expand=True,
     )
 
@@ -631,15 +642,21 @@ def build_banner(config: BridgeConfig, snapshot: BridgeSnapshot) -> RenderableTy
         status.append("  Last error: ", style=PALETTE["gray"])
         status.append(snapshot.last_error, style=f"bold {PALETTE['copper']}")
 
-    return Group(title, route, Text(""), metadata, Text(""), status)
+    views = Text()
+    for label, action in (
+        ("H History", "show_history"), ("V Verify Route", "verify_route"), ("N Last Heard", "show_nodes"),
+    ):
+        if views:
+            views.append("  ·  ", style=PALETTE["gray"])
+        views.append(label, style=Style(color=PALETTE["copper"], underline=True, meta={"@click": f"app.{action}"}))
+
+    return Group(title, route, Text(""), metadata, views, status)
 
 
 def build_routing_panel(config: BridgeConfig, routing: RoutingSnapshot) -> RenderableType:
     transport = "MQTT" if config.external_transport == "mqtt" else "Serial"
     send_label = "publish accepted by client" if transport == "MQTT" else "serial write completed"
-    heading = _section_title("FORWARDING OUTCOMES")
-    heading.append(" · V Verify Route", style=PALETTE["silver"])
-    rows = [heading]
+    rows = [_section_title("FORWARDING OUTCOMES")]
     for direction, label, success in (
         (TO_EXTERNAL, f"Meshtastic → {transport}", send_label),
         (TO_MESHTASTIC, f"{transport} → Meshtastic", "radio send submitted"),
@@ -971,7 +988,7 @@ class BridgeDashboardApp(App[None]):
     }
 
     #overview {
-        height: 13;
+        height: auto;
     }
 
     #health {
@@ -1093,8 +1110,9 @@ class BridgeDashboardApp(App[None]):
         Binding("m", "reset_metrics", "Reset Metrics"),
         Binding("p", "toggle_logs", "Pause Logs"),
         Binding("c", "clear_logs", "Clear Logs"),
-        Binding("n", "show_nodes", "Last Heard"),
-        Binding("v", "verify_route", "Verify Route"),
+        Binding("n", "show_nodes", "Last Heard", show=False),
+        Binding("v", "verify_route", "Verify Route", show=False),
+        Binding("h", "show_history", "History", show=False),
     ]
 
     def __init__(
@@ -1203,8 +1221,11 @@ class BridgeDashboardApp(App[None]):
     def action_verify_route(self) -> None:
         self.push_screen(VerifyRouteScreen(self.config, self.controller.running_activity))
 
+    def action_show_history(self) -> None:
+        self.push_screen(HistoryScreen(self.controller.history_snapshot, self.config.queue_size))
+
     def refresh_dashboard(self) -> None:
-        if isinstance(self.screen, (LastHeardScreen, VerifyRouteScreen)):
+        if isinstance(self.screen, (LastHeardScreen, VerifyRouteScreen, HistoryScreen)):
             return
         snapshot = self.controller.snapshot()
         health = get_health_monitor().get_overall_health()

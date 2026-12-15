@@ -16,7 +16,7 @@ AMMB requires Python 3.10 or newer and supports Linux, FreeBSD, NetBSD, and Open
 
 - [Deployment](https://github.com/AkitaEngineering/Akita-Meshtastic-Meshcore-Bridge/blob/main/DEPLOYMENT.md): Platform setup, serial device names, and service managers.
 - [Configuration](https://github.com/AkitaEngineering/Akita-Meshtastic-Meshcore-Bridge/blob/main/docs/configuration.md): MeshCore Companion USB, MQTT settings, and channel mapping.
-- [Usage](https://github.com/AkitaEngineering/Akita-Meshtastic-Meshcore-Bridge/blob/main/docs/usage.md): Preflight, command center, and headless modes.
+- [Usage](https://github.com/AkitaEngineering/Akita-Meshtastic-Meshcore-Bridge/blob/main/docs/usage.md): Preflight, Bridge History and headless export, Verify Route, Last Heard, and production modes.
 - [REST API](https://github.com/AkitaEngineering/Akita-Meshtastic-Meshcore-Bridge/blob/main/docs/api.md): Health, metrics, status, and control endpoints.
 - [Architecture](https://github.com/AkitaEngineering/Akita-Meshtastic-Meshcore-Bridge/blob/main/docs/architecture.md): Runtime modes, protocol handlers, and message flow.
 

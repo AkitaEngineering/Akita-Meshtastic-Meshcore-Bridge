@@ -95,6 +95,7 @@ def build_config_summary(config: BridgeConfig) -> list[tuple[str, str]]:
         ("Meshtastic port", config.meshtastic_port or "disabled"),
         ("External transport", config.external_transport),
         ("Effective route", describe_route(config)),
+        ("History", config.history_db_file or "Last hour in memory"),
         ("External network", config.external_network_id),
         ("Bridge node", config.bridge_node_id),
         ("Queue size", str(config.queue_size)),

@@ -8,6 +8,7 @@ from xml.etree import ElementTree
 import pytest
 
 from ammb.config_handler import BridgeConfig
+from ammb.history import BridgeHistory
 from ammb.route_verification import TO_EXTERNAL, TO_MESHTASTIC
 from ammb.routing import RoutingActivity
 from ammb.tui import (
@@ -104,6 +105,15 @@ def test_build_config_rows_redacts_api_token():
     rows = dict(build_config_rows(make_config(api_token="super-secret")))
     assert rows["API Token"] == "configured (hidden)"
     assert "super-secret" not in rows["API Token"]
+
+
+def test_build_config_rows_show_history_storage_and_retention():
+    live = dict(build_config_rows(make_config()))
+    retained = dict(build_config_rows(make_config(history_db_file="/tmp/history.sqlite3", history_retention_hours=24)))
+
+    assert live["History"] == "Last hour in memory"
+    assert retained["History"] == "/tmp/history.sqlite3"
+    assert retained["History Retention"] == "24 h"
 
 
 def test_build_config_rows_only_show_companion_fields_for_companion_protocol():
@@ -213,6 +223,59 @@ def test_command_center_log_tail_renders_only_after_content_or_width_changes(mon
     widget.size.width = 70
     app._sync_logs(logs)
     assert widget.clear.call_count == widget.write.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_history_shortcut_displays_charts_and_link_events():
+    config = make_config()
+    bridge = FakeBridge(config)
+    bridge.history = BridgeHistory()
+    bridge.history.count("received_to_external")
+    bridge.history.count("forwarded_to_external")
+    bridge.history.sample_queues(4, 2)
+    bridge.history.record_link("Serial link", True)
+    controller = BridgeController(config, bridge_factory=lambda _: bridge)
+    app = BridgeDashboardApp(config=config, controller=controller, store=DashboardStore())
+
+    try:
+        async with app.run_test(size=(100, 42)) as pilot:
+            dashboard = app.screen
+            await pilot.press("h")
+            screenshot = ElementTree.fromstring(app.export_screenshot())
+            rendered = " ".join(" ".join(screenshot.itertext()).split())
+            assert "QUEUE DEPTH" in rendered
+            assert "TRAFFIC" in rendered
+            assert "Serial link connected" in rendered
+            assert "Wider bins" not in rendered
+            await pilot.press("escape")
+            assert app.screen is dashboard
+    finally:
+        controller.stop(wait=True)
+
+
+@pytest.mark.asyncio
+async def test_dashboard_links_open_views_on_a_small_terminal():
+    config = make_config(serial_protocol="companion_radio")
+    controller = BridgeController(config, bridge_factory=FakeBridge)
+    app = BridgeDashboardApp(config=config, controller=controller, store=DashboardStore())
+
+    try:
+        async with app.run_test(size=(80, 24)) as pilot:
+            dashboard = app.screen
+            banner = app.query_one("#hero")
+            for action in ("show_history", "verify_route", "show_nodes"):
+                region = banner.region
+                x, y = next(
+                    (x, y)
+                    for y in range(region.y, region.bottom) for x in range(region.x, region.right)
+                    if dashboard.get_style_at(x, y).meta.get("@click") == f"app.{action}"
+                )
+                await pilot.click(banner, offset=(x - region.x, y - region.y))
+                assert app.screen is not dashboard
+                await pilot.press("escape")
+                assert app.screen is dashboard
+    finally:
+        controller.stop(wait=True)
 
 
 @pytest.mark.asyncio

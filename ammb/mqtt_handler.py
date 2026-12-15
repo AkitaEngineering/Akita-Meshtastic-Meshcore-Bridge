@@ -245,6 +245,7 @@ class MQTTHandler:
             )
             self._mqtt_connected.set()
             self.metrics.record_external_connection()
+            self.routing_activity.record_link("MQTT broker", True)
             self.health_monitor.update_component(
                 "external", HealthStatus.HEALTHY, "MQTT connected"
             )
@@ -262,6 +263,7 @@ class MQTTHandler:
             )
             self._mqtt_connected.clear()
             self.metrics.record_external_disconnection()
+            self.routing_activity.record_link("MQTT broker", False)
             self.health_monitor.update_component(
                 "external",
                 HealthStatus.UNHEALTHY,
@@ -271,6 +273,8 @@ class MQTTHandler:
     def _on_disconnect(self, client, userdata, rc, properties=None):
         self._mqtt_connected.clear()
         self.metrics.record_external_disconnection()
+        if not self.shutdown_event.is_set():
+            self.routing_activity.record_link("MQTT broker", False)
         if rc != 0:
             self.logger.warning(f"Unexpected MQTT disconnection. RC: {rc}")
             self.health_monitor.update_component(
@@ -366,6 +370,7 @@ class MQTTHandler:
                 if mqtt_data is None:
                     return
 
+                self.routing_activity.record_received(TO_MESHTASTIC)
                 if isinstance(mqtt_data, dict):
                     dedup_hashes = list(mqtt_data.get("_dedup_hashes") or [])
                     probe_text = mqtt_data.get("payload")
@@ -399,7 +404,8 @@ class MQTTHandler:
                     )
                     self.metrics.record_rate_limit_violation("mqtt_receiver")
                     self.routing_activity.record_issue(
-                        TO_MESHTASTIC, "Skipped", "MQTT receive rate limit", text=probe_text,
+                        TO_MESHTASTIC, "Skipped", "MQTT receive rate limit",
+                        text=probe_text, category="rate_limited",
                     )
                     return
 

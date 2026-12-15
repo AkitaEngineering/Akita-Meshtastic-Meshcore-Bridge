@@ -8,7 +8,7 @@ from math import ceil
 from secrets import token_hex
 from threading import Lock
 from time import monotonic
-from typing import Literal
+from typing import Callable, Literal
 
 RouteDirection = Literal["to_external", "to_meshtastic"]
 TO_EXTERNAL: RouteDirection = "to_external"
@@ -37,9 +37,12 @@ class VerificationSnapshot:
 class RouteVerification:
     """One bounded test session per bridge, with a distinct code per direction."""
 
-    def __init__(self, duration_seconds: int = 300) -> None:
+    def __init__(
+        self, duration_seconds: int = 300, *, on_confirmation: Callable[[RouteDirection], None] | None = None,
+    ) -> None:
         self._lock = Lock()
         self._duration_seconds = duration_seconds
+        self._on_confirmation = on_confirmation
         self._deadline = 0.0
         self._legs: dict[RouteDirection, VerificationLeg] = {}
 
@@ -118,5 +121,7 @@ class RouteVerification:
                     return "The bridge has yet to hand off this code. Check the trace and try again."
                 if leg.confirmed_at is None:
                     self._legs[leg.direction] = replace(leg, confirmed_at=datetime.now())
+                    if self._on_confirmation is not None:
+                        self._on_confirmation(leg.direction)
                 return "Reception recorded for this direction."
         return "Enter the exact test code displayed on the destination radio."

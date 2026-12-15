@@ -255,6 +255,12 @@ The metrics collector tracks:
 - Rate limit violations
 - Timestamps of last activity
 
+### Bridge History
+
+The production bridge records ingress, handoffs, and routing outcomes by minute. Its runtime loop samples both queue depths once per second. The Command Center reads the latest hour of samples and timestamps from link changes, routing events, and operator-confirmed receipts.
+
+With SQLite retention enabled, the bridge batches completed samples and events during operation and flushes the current bucket on shutdown. Counts and event reasons are stored separately from the optional message log. Use `run_bridge_tui.py --history` to read the archive without starting the bridge.
+
 ### Health Status
 
 The health monitor provides:

@@ -12,6 +12,7 @@ from typing import Any, Optional, Union
 from .api import BridgeAPIServer
 from .config_handler import BridgeConfig
 from .health import HealthStatus, get_health_monitor
+from .history import BridgeHistory
 from .meshcore_handler import MeshcoreHandler
 from .meshtastic_handler import MeshtasticHandler
 from .message_logger import configure_message_logger
@@ -39,7 +40,9 @@ class Bridge:
         self.shutdown_event = threading.Event()
         self._lifecycle_lock = threading.Lock()
         self._stopped = False
-        self.routing_activity = RoutingActivity()
+        self.history = BridgeHistory(config.history_db_file, config.history_retention_hours)
+        self._history_started = False
+        self.routing_activity = RoutingActivity(self.history)
 
         self.to_meshtastic_queue = Queue(maxsize=config.queue_size)
         self.to_external_queue = Queue(maxsize=config.queue_size)
@@ -144,6 +147,9 @@ class Bridge:
                 self._start()
             # An indefinite Event.wait() can defer SIGTERM on some platforms.
             while not self.shutdown_event.is_set():
+                with self._lifecycle_lock:
+                    if not self._stopped and self._history_started:
+                        self.history.sample_queues(self.to_external_queue.qsize(), self.to_meshtastic_queue.qsize())
                 time.sleep(1)
         finally:
             self.stop()
@@ -154,6 +160,8 @@ class Bridge:
         if not self.external_handler:
             raise RuntimeError("One or more handlers failed to initialize")
 
+        self.history.start()
+        self._history_started = True
         self.logger.info("Attempting initial network connections...")
         if self.meshtastic_handler:
             if not self.meshtastic_handler.connect():
@@ -229,5 +237,7 @@ class Bridge:
                     f"Error stopping handler: {e}", exc_info=True
                 )
 
+        if self._history_started:
+            self.history.stop(self.to_external_queue.qsize(), self.to_meshtastic_queue.qsize())
         self.message_logger.stop()
         self.logger.info("Bridge shutdown sequence complete.")
